@@ -6,6 +6,7 @@ export {
   subscribeAvatar,
   uploadAvatar,
 } from './account/avatar';
+export { deleteAccount } from './account/delete';
 export {
   clearUsernameChecks,
   isUsernameShapeValid,

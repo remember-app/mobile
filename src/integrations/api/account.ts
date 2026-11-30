@@ -8,6 +8,10 @@ export function getMe(token: string): Promise<Account> {
   return request<AccountWire>('/v1/me', { token }).then(toAccount);
 }
 
+export function deleteMe(token: string): Promise<void> {
+  return request<void>('/v1/me', { method: 'DELETE', token });
+}
+
 export function listUsers(token: string): Promise<User[]> {
   return request<UserWire[]>('/v1/dev/users', { token }).then((users) => users.map(toUser));
 }

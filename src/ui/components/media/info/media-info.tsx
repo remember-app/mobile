@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { Linking, StyleSheet, View } from 'react-native';
 
 import { attachItems, detachItems, loadLabels, updateItem } from '@/functionality';
 import { type Item, itemDate } from '@/models';
 import type { LabelId, ProjectId } from '@/types/id';
 import { useLabels } from '@/ui/hooks';
+import { Button } from '@/ui/kit/controls/button';
 import { space } from '@/ui/theme';
 import { AnalysisBlock } from './analysis-block';
 import { CaptionField } from './caption-field';
@@ -27,6 +29,7 @@ export function useMediaInfo(projectId: ProjectId, items: readonly Item[]) {
 
 export function MediaInfo({ projectId, item }: { projectId: ProjectId; item: Item }) {
   const labels = useLabels(projectId);
+  const { t } = useTranslation();
   const [caption, setCaption] = useState(item.comment ?? '');
 
   useEffect(() => {
@@ -81,6 +84,17 @@ export function MediaInfo({ projectId, item }: { projectId: ProjectId; item: Ite
       <AnalysisBlock projectId={projectId} item={item} />
       <MetaCard meta={meta} />
       <PlaceMap place={meta.place} />
+      <Button
+        label={t('photo.report')}
+        variant="link"
+        onPress={() => {
+          const subject = encodeURIComponent(`Report ${item.id}`);
+          const body = encodeURIComponent(
+            `Project: ${projectId}\nItem: ${item.id}\n\nDescribe the problem:`,
+          );
+          void Linking.openURL(`mailto:dev@noxlabs.xyz?subject=${subject}&body=${body}`);
+        }}
+      />
     </View>
   );
 }

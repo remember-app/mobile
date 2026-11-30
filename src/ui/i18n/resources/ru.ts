@@ -105,6 +105,8 @@ export const ru: typeof en = {
     cache: 'Кэш медиа',
     songs: 'Мои песни',
     logout: 'Выйти',
+    deleteAccount: 'Удалить аккаунт',
+    deleteAccountConfirm: 'Удалить аккаунт и все его данные?',
     edit: 'Изменить профиль',
     name: 'Имя',
     nick: 'Ник',
@@ -292,6 +294,7 @@ export const ru: typeof en = {
     analyzeCost: 'Стоимость: {{tokens}} токенов.',
     analysisAlready: 'Файл уже проанализирован',
     analysisBusy: 'Анализ уже идёт',
+    report: 'Пожаловаться',
   },
   network: {
     noNetwork: 'Нет сети',

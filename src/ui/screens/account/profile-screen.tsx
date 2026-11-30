@@ -18,6 +18,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import {
   applyAvatar,
   cacheUsage,
+  deleteAccount,
   isUsernameShapeValid,
   loadAvatar,
   loadContacts,
@@ -165,6 +166,17 @@ export default function ProfileScreen() {
                 confirmAction({
                   confirm: t('profile.logout'),
                   destructive: true,
+                  extra: {
+                    text: t('profile.deleteAccount'),
+                    onPress: () =>
+                      confirmAction({
+                        confirm: t('profile.deleteAccountConfirm'),
+                        destructive: true,
+                        onConfirm: () => {
+                          void deleteAccount().finally(() => router.replace('/onboarding/welcome'));
+                        },
+                      }),
+                  },
                   onConfirm: () => {
                     void signOut().finally(() => router.replace('/onboarding/welcome'));
                   },

@@ -102,6 +102,8 @@ export const en = {
     cache: 'Media cache',
     songs: 'My songs',
     logout: 'Log out',
+    deleteAccount: 'Delete account',
+    deleteAccountConfirm: 'Delete your account and all its data?',
     edit: 'Edit profile',
     name: 'Name',
     nick: 'Username',
@@ -289,6 +291,7 @@ export const en = {
     analyzeCost: 'Cost: {{tokens}} tokens.',
     analysisAlready: 'This file is already analyzed',
     analysisBusy: 'Analysis is already running',
+    report: 'Report',
   },
   network: {
     noNetwork: 'No network',
