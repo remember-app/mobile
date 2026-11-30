@@ -143,14 +143,14 @@ export default function NewMontageScreen() {
 
   useEffect(() => {
     if (!project) return;
-    setDescription(project.description);
-    savedDescription.current = project.description;
+    setDescription(project.description ?? '');
+    savedDescription.current = project.description ?? '';
     setDraft((was) => (was.name ? was : { ...was, name: defaultName }));
   }, [project?.id]);
 
   const saveDescription = () => {
     if (!project) return;
-    const next = description.trim();
+    const next = (description ?? '').trim();
     if (next === savedDescription.current) return;
     savedDescription.current = next;
     void updateProject(projectId, { description: next });
