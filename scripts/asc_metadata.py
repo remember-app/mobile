@@ -26,8 +26,21 @@ COPYRIGHT = "© 2026 Nox Labs"
 PRIVACY_URL = "https://remember-app.github.io/remember-product/privacy.html"
 CONTACT_PHONE = "+998 91 956 29 00"
 REVIEW_NOTES = (
-    "Invite-only app. Sign in with any email address; the one-time code is delivered to that "
-    "address. App invitation code: REV26X. No demo account is required."
+    "Remember is an invite-only app for collecting photos and videos from private events and "
+    "turning them into a shared film with AI. Target audience: friends and families at events. "
+    "It solves the problem of shots scattered across phones; its value is one shared memory and "
+    "a finished film.\n\n"
+    "Demo account: email review-23943e3f@noxlabs.xyz, code 950713. On the registration check "
+    "choose the registered path, start login with this email, then verify with the code above. "
+    "Invitation code: REV26X. No sample files are required.\n\n"
+    "Main flows: create or join a memory, upload a photo, open a shot's info and tap Report, "
+    "create a montage, then delete the account via Profile > Log out > Delete account > confirm. "
+    "Reports open a pre-filled email to dev@noxlabs.xyz and are reviewed promptly; organizers "
+    "can remove any content or member.\n\n"
+    "External services: Postgres, Garage S3, SMTP email delivery, Gemini AI, Expo Push. The app "
+    "works consistently across all regions. No regulated industry. Third-party content is limited "
+    "to user-uploaded media and AI-generated films; privacy policy: "
+    "https://remember-app.github.io/remember-product/privacy.html"
 )
 
 
@@ -199,7 +212,7 @@ def ensure_review_detail(token: str, version: dict) -> None:
         "contactLastName": "Support",
         "contactEmail": "dev@noxlabs.xyz",
         "contactPhone": CONTACT_PHONE,
-        "demoAccountRequired": False,
+        "demoAccountRequired": True,
         "notes": REVIEW_NOTES,
     }
     if current:
