@@ -435,13 +435,13 @@ export default function ProfileScreen() {
           min={1}
           max={maxMb}
           valueLabel={size(buyMb * 1024 ** 2)}
-          price={money(buyCost)}
           minLabel={size(1024 ** 2)}
           maxLabel={size(maxMb * 1024 ** 2)}
           label={t('profile.storage')}
         />
         <Button
           label={t('profile.buyStorage')}
+          price={money(buyCost)}
           disabled={buyBusy || perMb <= 0 || buyMb < 1}
           onPress={() => {
             if (buyBusy) return;

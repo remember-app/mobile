@@ -28,6 +28,7 @@ type ButtonProps = {
   wide?: boolean;
   disabled?: boolean;
   icon?: IconComponent;
+  price?: string;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
 };
@@ -38,6 +39,7 @@ export function Button({
   wide,
   disabled,
   icon,
+  price,
   onPress,
   style,
 }: ButtonProps) {
@@ -54,7 +56,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole={link ? 'link' : 'button'}
-      accessibilityLabel={label}
+      accessibilityLabel={price === undefined ? label : `${label}, ${price}`}
       accessibilityState={{ disabled: off }}
       disabled={off}
       hitSlop={hitSlop(tall, tall)}
@@ -80,6 +82,11 @@ export function Button({
       >
         {label}
       </Text>
+      {price === undefined ? null : (
+        <Text role="meta" style={[styles.price, { color: tint }]}>
+          {price}
+        </Text>
+      )}
     </Pressable>
   );
 }
@@ -349,6 +356,7 @@ const useStyles = themed(({ color }) =>
     bare: { paddingHorizontal: 0, borderWidth: 0 },
     underline: { textDecorationLine: 'underline' },
     main: { gap: 9 },
+    price: { marginLeft: 'auto' },
     wide: { width: '100%', flexShrink: 1 },
     round: {
       borderWidth: 1,
