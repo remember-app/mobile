@@ -116,7 +116,11 @@ export function toPublicUser(wire: PublicUserWire): PublicUser {
 }
 
 export function toAccount(wire: AccountWire): Account {
-  return { ...toUser(wire), consumables: toConsumable(wire.consumables) };
+  return {
+    ...toUser(wire),
+    consumables: toConsumable(wire.consumables),
+    storagePrice: { perMb: count(wire.storagePrice.perMb) },
+  };
 }
 
 export function toLoginResult(wire: LoginResultWire): Login {

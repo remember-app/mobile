@@ -7,6 +7,7 @@ export {
   uploadAvatar,
 } from './account/avatar';
 export { deleteAccount } from './account/delete';
+export { buyStorage } from './account/storage';
 export {
   clearUsernameChecks,
   isUsernameShapeValid,

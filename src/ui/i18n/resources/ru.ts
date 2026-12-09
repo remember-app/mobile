@@ -99,6 +99,8 @@ export const ru: typeof en = {
     title: 'Профиль',
     storage: 'Памяти осталось',
     tokens: 'Баланс',
+    buyStorage: 'Купить хранилище',
+    storagePrice: '{{price}} за МБ · {{cost}} за объём',
     language: 'Язык',
     theme: 'Тема',
     contacts: 'Мои контакты',

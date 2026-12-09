@@ -96,6 +96,8 @@ export const en = {
     title: 'Profile',
     storage: 'Memory left',
     tokens: 'Balance',
+    buyStorage: 'Buy storage',
+    storagePrice: '{{price}} per MB · {{cost}} total',
     language: 'Language',
     theme: 'Theme',
     contacts: 'My contacts',

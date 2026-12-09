@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
   applyAvatar,
+  buyStorage,
   cacheUsage,
   deleteAccount,
   isUsernameShapeValid,
@@ -43,6 +44,7 @@ import { Board, pageBody } from '@/ui/kit/chrome/bars';
 import { BottomSheet } from '@/ui/kit/chrome/bottom-sheet';
 import { Button, IconButton } from '@/ui/kit/controls/button';
 import { Field } from '@/ui/kit/controls/field';
+import { Slider } from '@/ui/kit/controls/slider';
 import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Divider } from '@/ui/kit/primitives/bits';
@@ -117,6 +119,13 @@ export default function ProfileScreen() {
   const balance = account?.consumables.money;
   const left = storage?.available ?? 0;
   const balanceLeft = balance?.available ?? 0;
+  const perMb = account?.storagePrice.perMb ?? 0;
+  const maxMb = Math.max(1, perMb > 0 ? Math.floor(balanceLeft / perMb) : 1);
+  const [buying, setBuying] = useState(false);
+  const [storageMb, setStorageMb] = useState(1);
+  const [buyBusy, setBuyBusy] = useState(false);
+  const buyMb = Math.min(storageMb, maxMb);
+  const buyCost = buyMb * perMb;
   const clean = username.trim().replace(/^@/, '');
   const valid = isUsernameShapeValid(clean);
 
@@ -232,6 +241,14 @@ export default function ProfileScreen() {
             {money(balanceLeft)}
           </Text>
         </View>
+        <Divider style={styles.fullDivider} />
+        <Button
+          label={t('profile.buyStorage')}
+          variant="secondary"
+          disabled={perMb <= 0 || balanceLeft < perMb}
+          onPress={() => setBuying(true)}
+          style={styles.buyButton}
+        />
       </Card>
 
       <Card style={[styles.pad, styles.settingsCard]}>
@@ -400,6 +417,36 @@ export default function ProfileScreen() {
           />
         </View>
       </BottomSheet>
+
+      <BottomSheet visible={buying} onClose={() => setBuying(false)}>
+        <Slider
+          value={buyMb}
+          onChange={setStorageMb}
+          min={1}
+          max={maxMb}
+          valueLabel={size(buyMb * 1024 ** 2)}
+          minLabel={size(1024 ** 2)}
+          maxLabel={size(maxMb * 1024 ** 2)}
+          label={t('profile.buyStorage')}
+        />
+        <Text role="meta">
+          {t('profile.storagePrice', { price: money(perMb), cost: money(buyCost) })}
+        </Text>
+        <Button
+          label={t('profile.buyStorage')}
+          disabled={buyBusy || perMb <= 0 || buyMb < 1}
+          onPress={() => {
+            if (buyBusy) return;
+            setBuyBusy(true);
+            void buyStorage(buyMb * 1024 ** 2)
+              .then(() => {
+                setBuying(false);
+                setStorageMb(1);
+              })
+              .finally(() => setBuyBusy(false));
+          }}
+        />
+      </BottomSheet>
     </Board>
   );
 }
@@ -485,6 +532,9 @@ const useStyles = themed(() =>
     },
     settingsCard: {
       zIndex: 20,
+    },
+    buyButton: {
+      marginVertical: space.s3,
     },
   }),
 );

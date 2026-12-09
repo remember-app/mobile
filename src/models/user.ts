@@ -42,6 +42,9 @@ export function displayName(
 
 export type Account = User & {
   consumables: Consumable;
+  storagePrice: {
+    perMb: number;
+  };
 };
 
 export type Login = {

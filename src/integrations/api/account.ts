@@ -1,6 +1,6 @@
 import type { Account, Language, PublicUser, User } from '@/models';
-
 import { query, request } from './client';
+import type { StoragePurchaseResponse } from './contract';
 import { toAccount, toPublicUser, toUser } from './map';
 import type { AccountWire, PublicUserWire, UserWire } from './wire';
 
@@ -10,6 +10,14 @@ export function getMe(token: string): Promise<Account> {
 
 export function deleteMe(token: string): Promise<void> {
   return request<void>('/v1/me', { method: 'DELETE', token });
+}
+
+export function buyStorage(token: string, storage: number): Promise<StoragePurchaseResponse> {
+  return request<StoragePurchaseResponse>('/v1/me/storage', {
+    method: 'POST',
+    body: { storage },
+    token,
+  });
 }
 
 export function listUsers(token: string): Promise<User[]> {
