@@ -38,7 +38,7 @@ export function Slider({
   return (
     <View style={[styles.card, style]}>
       <View style={styles.figureWords}>
-        <View style={styles.figureRow}>
+        <View style={[styles.figureRow, price ? styles.figureSpread : null]}>
           <Text role="figureSm">{valueLabel}</Text>
           {price ? <Text role="meta">{price}</Text> : null}
         </View>
@@ -81,9 +81,10 @@ const useStyles = themed(({ color }) =>
     figureRow: {
       flexDirection: 'row',
       alignItems: 'baseline',
-      justifyContent: 'space-between',
+      justifyContent: 'center',
       gap: space.s2,
     },
+    figureSpread: { justifyContent: 'space-between' },
     range: {
       flexDirection: 'row',
       alignItems: 'center',
