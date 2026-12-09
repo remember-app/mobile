@@ -94,8 +94,9 @@ export const en = {
   },
   profile: {
     title: 'Profile',
-    storage: 'Memory left',
+    storage: 'Memory',
     tokens: 'Balance',
+    held: 'Reserved for orders: {{amount}}',
     buyStorage: 'Buy storage',
     storagePrice: '{{price}} per MB · {{cost}} total',
     language: 'Language',

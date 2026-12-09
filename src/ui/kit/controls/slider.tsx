@@ -11,6 +11,7 @@ type SliderProps = {
   min: number;
   max: number;
   valueLabel: string;
+  price?: string;
   note?: string;
   minLabel: string;
   maxLabel: string;
@@ -24,6 +25,7 @@ export function Slider({
   min,
   max,
   valueLabel,
+  price,
   note,
   minLabel,
   maxLabel,
@@ -36,7 +38,10 @@ export function Slider({
   return (
     <View style={[styles.card, style]}>
       <View style={styles.figureWords}>
-        <Text role="figureSm">{valueLabel}</Text>
+        <View style={styles.figureRow}>
+          <Text role="figureSm">{valueLabel}</Text>
+          {price ? <Text role="meta">{price}</Text> : null}
+        </View>
         {note ? <Text role="meta">{note}</Text> : null}
       </View>
 
@@ -72,7 +77,13 @@ const useStyles = themed(({ color }) =>
       paddingBottom: space.s4,
       gap: space.s3,
     },
-    figureWords: { alignItems: 'center', gap: 1 },
+    figureWords: { gap: 1 },
+    figureRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      gap: space.s2,
+    },
     range: {
       flexDirection: 'row',
       alignItems: 'center',

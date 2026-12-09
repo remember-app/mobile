@@ -18,7 +18,7 @@ import { MemberSheet } from '@/ui/components/people/member-sheet';
 import { InviteBlocks } from '@/ui/components/project/invite-blocks';
 import { LabelsManager } from '@/ui/components/project/labels-manager';
 import { confirmAction } from '@/ui/confirm';
-import { money, size } from '@/ui/format';
+import { money, moneyNumber, size, sizeParts } from '@/ui/format';
 import { useAccount, useMembers, useProjectCard } from '@/ui/hooks';
 import { Board, pageBody } from '@/ui/kit/chrome/bars';
 import { BottomSheet } from '@/ui/kit/chrome/bottom-sheet';
@@ -75,6 +75,8 @@ export default function ProjectInfoScreen() {
   const capacity = storage.total;
   const totalMoney = Math.max(0, funds.balance);
   const leftMoney = funds.available;
+  const usedParts = sizeParts(used);
+  const capacityParts = sizeParts(capacity);
 
   const shareStorage = () => {
     confirmAction({
@@ -147,13 +149,13 @@ export default function ProjectInfoScreen() {
           <Stat
             icon={<HardDrive size={26} color={color.paper} />}
             value={capacity > 0 ? used / capacity : 0}
-            label={`${size(used)} / ${size(capacity)}`}
+            label={`${usedParts.value} / ${capacityParts.value} ${capacityParts.unit}`}
             onPress={() => setMetric('storage')}
           />
           <Stat
             icon={<Coins size={26} color={color.paper} />}
             value={totalMoney > 0 ? leftMoney / totalMoney : 0}
-            label={`${money(leftMoney)} / ${money(totalMoney)}`}
+            label={`${moneyNumber(leftMoney)} / ${money(totalMoney)}`}
             onPress={() => setMetric('money')}
           />
         </Card>

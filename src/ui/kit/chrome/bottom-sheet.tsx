@@ -68,27 +68,26 @@ export function BottomSheet({ visible, onClose, size = 'auto', children }: Props
         <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdrop]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         </Animated.View>
-        <GestureDetector gesture={pan}>
-          <Animated.View
-            accessibilityViewIsModal
-            style={[
-              styles.sheet,
-              {
-                backgroundColor: color.surface,
-              },
-              tall ? { height: height * 0.94 } : null,
-              sheet,
-            ]}
-          >
-            <View style={[styles.grabber, { backgroundColor: color.lineStrong }]} />
-            <Pressable
-              onPress={() => undefined}
-              style={[styles.content, tall ? styles.fill : null]}
-            >
-              {children}
-            </Pressable>
-          </Animated.View>
-        </GestureDetector>
+        <Animated.View
+          accessibilityViewIsModal
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: color.surface,
+            },
+            tall ? { height: height * 0.94 } : null,
+            sheet,
+          ]}
+        >
+          <GestureDetector gesture={pan}>
+            <View style={styles.header}>
+              <View style={[styles.grabber, { backgroundColor: color.lineStrong }]} />
+            </View>
+          </GestureDetector>
+          <Pressable onPress={() => undefined} style={[styles.content, tall ? styles.fill : null]}>
+            {children}
+          </Pressable>
+        </Animated.View>
       </GestureHandlerRootView>
     </Modal>
   );
@@ -108,12 +107,14 @@ const styles = StyleSheet.create({
     paddingTop: space.s3,
     paddingHorizontal: space.s5,
   },
+  header: {
+    alignItems: 'center',
+    paddingVertical: space.s2,
+  },
   grabber: {
     width: 36,
     height: 4,
     borderRadius: radius.pill,
-    alignSelf: 'center',
-    marginBottom: space.s3,
   },
   content: {
     gap: space.s3,

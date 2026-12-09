@@ -97,8 +97,9 @@ export const ru: typeof en = {
   },
   profile: {
     title: 'Профиль',
-    storage: 'Памяти осталось',
+    storage: 'Память',
     tokens: 'Баланс',
+    held: 'Зарезервировано под заказы: {{amount}}',
     buyStorage: 'Купить хранилище',
     storagePrice: '{{price}} за МБ · {{cost}} за объём',
     language: 'Язык',

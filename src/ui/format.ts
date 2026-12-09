@@ -12,17 +12,37 @@ export function megabytes(bytes: number): string {
   return `${number(bytes / 1024 / 1024, 2)} ${i18n.t('unit.mb')}`;
 }
 
-export function size(bytes: number): string {
-  return bytes >= 1024 ** 3 ? gigabytes(bytes / 1024 ** 3) : megabytes(bytes);
+export function sizeParts(bytes: number): { value: string; unit: string } {
+  if (bytes >= 1024 ** 3) {
+    return { value: number(bytes / 1024 ** 3, 1), unit: i18n.t('unit.gb') };
+  }
+  const mb = bytes / 1024 ** 2;
+  return { value: number(mb, mb < 1 ? 2 : 0), unit: i18n.t('unit.mb') };
 }
 
+export function size(bytes: number): string {
+  const parts = sizeParts(bytes);
+  return `${parts.value} ${parts.unit}`;
+}
+
+const moneyDigits = (dollars: number): number => (Math.abs(dollars) < 0.01 ? 4 : 2);
+
 export function money(nanos: number): string {
+  const dollars = nanos / 1_000_000_000;
   return new Intl.NumberFormat(locale(), {
     style: 'currency',
     currency: 'USD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(nanos / 1_000_000_000);
+    minimumFractionDigits: 0,
+    maximumFractionDigits: moneyDigits(dollars),
+  }).format(dollars);
+}
+
+export function moneyNumber(nanos: number): string {
+  const dollars = nanos / 1_000_000_000;
+  return new Intl.NumberFormat(locale(), {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: moneyDigits(dollars),
+  }).format(dollars);
 }
 
 export function dayMonth(value: Date): string {

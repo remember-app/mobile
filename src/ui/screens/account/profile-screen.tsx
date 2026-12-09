@@ -122,8 +122,9 @@ export default function ProfileScreen() {
   const perMb = account?.storagePrice.perMb ?? 0;
   const maxMb = Math.max(1, perMb > 0 ? Math.floor(balanceLeft / perMb) : 1);
   const [buying, setBuying] = useState(false);
-  const [storageMb, setStorageMb] = useState(1);
+  const [storageMb, setStorageMb] = useState(500);
   const [buyBusy, setBuyBusy] = useState(false);
+  const [balanceOpen, setBalanceOpen] = useState(false);
   const buyMb = Math.min(storageMb, maxMb);
   const buyCost = buyMb * perMb;
   const clean = username.trim().replace(/^@/, '');
@@ -218,37 +219,46 @@ export default function ProfileScreen() {
       </Card>
 
       <Card style={styles.pad}>
-        <View style={styles.row}>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.row}
+          onPress={() => {
+            setStorageMb(500);
+            setBuying(true);
+          }}
+        >
           <View style={styles.label}>
             <Icon icon={HardDrive} size={18} color={color.muted} />
             <Text role="row" numberOfLines={1} style={styles.labelText}>
               {t('profile.storage')}
             </Text>
           </View>
-          <Text role="rowPlain" tone="muted">
-            {size(left)}
-          </Text>
-        </View>
+          <View style={styles.value}>
+            <Text role="rowPlain" tone="muted">
+              {size(left)}
+            </Text>
+            <ChevronRight size={18} color={color.muted} />
+          </View>
+        </Pressable>
         <Divider style={styles.fullDivider} />
-        <View style={styles.row}>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.row}
+          onPress={() => setBalanceOpen(true)}
+        >
           <View style={styles.label}>
             <Icon icon={Coins} size={18} color={color.muted} />
             <Text role="row" numberOfLines={1} style={styles.labelText}>
               {t('profile.tokens')}
             </Text>
           </View>
-          <Text role="rowPlain" tone="muted">
-            {money(balanceLeft)}
-          </Text>
-        </View>
-        <Divider style={styles.fullDivider} />
-        <Button
-          label={t('profile.buyStorage')}
-          variant="secondary"
-          disabled={perMb <= 0 || balanceLeft < perMb}
-          onPress={() => setBuying(true)}
-          style={styles.buyButton}
-        />
+          <View style={styles.value}>
+            <Text role="rowPlain" tone="muted">
+              {money(balanceLeft)}
+            </Text>
+            <ChevronRight size={18} color={color.muted} />
+          </View>
+        </Pressable>
       </Card>
 
       <Card style={[styles.pad, styles.settingsCard]}>
@@ -425,13 +435,11 @@ export default function ProfileScreen() {
           min={1}
           max={maxMb}
           valueLabel={size(buyMb * 1024 ** 2)}
+          price={money(buyCost)}
           minLabel={size(1024 ** 2)}
           maxLabel={size(maxMb * 1024 ** 2)}
-          label={t('profile.buyStorage')}
+          label={t('profile.storage')}
         />
-        <Text role="meta">
-          {t('profile.storagePrice', { price: money(perMb), cost: money(buyCost) })}
-        </Text>
         <Button
           label={t('profile.buyStorage')}
           disabled={buyBusy || perMb <= 0 || buyMb < 1}
@@ -441,11 +449,19 @@ export default function ProfileScreen() {
             void buyStorage(buyMb * 1024 ** 2)
               .then(() => {
                 setBuying(false);
-                setStorageMb(1);
+                setStorageMb(500);
               })
               .finally(() => setBuyBusy(false));
           }}
         />
+      </BottomSheet>
+
+      <BottomSheet visible={balanceOpen} onClose={() => setBalanceOpen(false)}>
+        <Text role="title">{t('profile.tokens')}</Text>
+        <Text role="figureSm">{money(balanceLeft)}</Text>
+        {balance && balance.hold > 0 ? (
+          <Text role="meta">{t('profile.held', { amount: money(balance.hold) })}</Text>
+        ) : null}
       </BottomSheet>
     </Board>
   );
@@ -532,9 +548,6 @@ const useStyles = themed(() =>
     },
     settingsCard: {
       zIndex: 20,
-    },
-    buyButton: {
-      marginVertical: space.s3,
     },
   }),
 );
