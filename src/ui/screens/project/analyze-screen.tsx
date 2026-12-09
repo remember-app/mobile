@@ -21,6 +21,7 @@ import { GalleryScreen, useGalleryScreen } from '@/ui/components/media/gallery-s
 import { useMediaInfo } from '@/ui/components/media/info/media-info';
 import type { Photo } from '@/ui/components/media/photo-grid';
 import { tileOf, viewerOf } from '@/ui/components/media/photo-item';
+import { money } from '@/ui/format';
 import { useGalleryMedia } from '@/ui/gallery-media';
 import { useGallerySelection } from '@/ui/gallery-selection';
 import { useGallery, useLabels, useMembers } from '@/ui/hooks';
@@ -30,7 +31,7 @@ import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { Text } from '@/ui/kit/primitives/text';
 import { radius, space, useTheme } from '@/ui/theme';
 
-type Quote = { queued: number; tokens: number };
+type Quote = { queued: number; quote: number };
 
 export default function AnalyzeScreen() {
   const { t } = useTranslation();
@@ -141,7 +142,7 @@ export default function AnalyzeScreen() {
       }
       Alert.alert(
         t('montage.analysisConfirmTitle'),
-        t('montage.analysisConfirmText', { count: selection.ids.size, tokens: next.tokens }),
+        t('montage.analysisConfirmText', { count: selection.ids.size, amount: money(next.quote) }),
         [
           { text: t('action.cancel'), style: 'cancel' },
           { text: t('montage.analyze'), onPress: () => void start(token) },
@@ -210,7 +211,7 @@ export default function AnalyzeScreen() {
             selection.ids.size > 0
               ? t('montage.analyzeCount', {
                   count: selection.ids.size,
-                  tokens: quote?.tokens ?? 0,
+                  amount: money(quote?.quote ?? 0),
                 })
               : t('montage.order.selectAll'),
           onPress: () => {

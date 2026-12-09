@@ -6,21 +6,24 @@ import { toConsumable } from './map';
 import type { DonateConsumablesWire } from './wire';
 
 export type ConsumableShare = {
-  tokens?: number;
-  storageBytes?: number;
+  money?: number;
+  storage?: number;
 };
 
 export function shareConsumables(
   token: string,
   projectId: ProjectId,
   share: ConsumableShare,
-): Promise<{ project: Consumable; member: Consumable }> {
+): Promise<{ project: Consumable; contribution: { money: number; storage: number } }> {
   return request<DonateConsumablesWire>(`/v1/projects/${projectId}/consumables`, {
     method: 'POST',
     body: share,
     token,
   }).then((wire) => ({
     project: toConsumable(wire.project),
-    member: toConsumable(wire.member),
+    contribution: {
+      money: Number(wire.contribution.money),
+      storage: Number(wire.contribution.storage),
+    },
   }));
 }

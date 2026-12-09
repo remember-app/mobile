@@ -36,7 +36,7 @@ import { LinkBanner, useLinkImage } from '@/ui/components/common/link-image';
 import { SettingsSelect } from '@/ui/components/forms/settings-select';
 import { Person } from '@/ui/components/people/person';
 import { confirmAction } from '@/ui/confirm';
-import { number, size } from '@/ui/format';
+import { money, size } from '@/ui/format';
 import { useAccount, useAvatar, useContacts, useOwnSongs } from '@/ui/hooks';
 import { applyLanguage } from '@/ui/i18n';
 import { Board, pageBody } from '@/ui/kit/chrome/bars';
@@ -114,10 +114,9 @@ export default function ProfileScreen() {
   };
 
   const storage = account?.consumables.storage;
-  const tokens = account?.consumables.tokens;
-  const gib = 1024 ** 3;
-  const left = Math.max(0, (storage?.bytes ?? 0) - (storage?.spend ?? 0)) / gib;
-  const tokenLeft = Math.max(0, (tokens?.tokens ?? 0) - (tokens?.spend ?? 0));
+  const balance = account?.consumables.money;
+  const left = storage?.available ?? 0;
+  const balanceLeft = balance?.available ?? 0;
   const clean = username.trim().replace(/^@/, '');
   const valid = isUsernameShapeValid(clean);
 
@@ -218,7 +217,7 @@ export default function ProfileScreen() {
             </Text>
           </View>
           <Text role="rowPlain" tone="muted">
-            {number(left)}
+            {size(left)}
           </Text>
         </View>
         <Divider style={styles.fullDivider} />
@@ -230,7 +229,7 @@ export default function ProfileScreen() {
             </Text>
           </View>
           <Text role="rowPlain" tone="muted">
-            {tokenLeft}
+            {money(balanceLeft)}
           </Text>
         </View>
       </Card>

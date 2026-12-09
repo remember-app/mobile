@@ -20,7 +20,7 @@ export type MontageOrderResponse = MontageSettingsResponse & {
 
 export type MontagePreviewResponse = {
   problems: string[];
-  tokens: number;
+  quote: number;
 };
 
 export type MontageManifestResponse = {
@@ -38,6 +38,12 @@ export type MontageJournalResponse = {
   directing: MontageJournalDirectingResponse | null;
 };
 
+export type MontageChargeResponse = {
+  quote: number;
+  actual: number | null;
+  status: 'quoted' | 'charged' | 'cancelled';
+};
+
 export type MontageResponse = {
   id: string;
   projectId: string;
@@ -45,6 +51,7 @@ export type MontageResponse = {
   status: MontageStatus;
   manifest: MontageManifestResponse;
   journal: MontageJournalResponse;
+  charge: MontageChargeResponse | null;
   createdAt: string;
   error: string | null;
 };

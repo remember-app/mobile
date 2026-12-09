@@ -9,6 +9,7 @@ import { goBack } from '@/ui/back';
 import { DescriptionField } from '@/ui/components/forms/description-field';
 import { EventDates } from '@/ui/components/forms/event-dates';
 import { ContactStrip } from '@/ui/components/people/contact-strip';
+import { size } from '@/ui/format';
 import { useAccount, useContacts } from '@/ui/hooks';
 import { Board } from '@/ui/kit/chrome/bars';
 import { Button } from '@/ui/kit/controls/button';
@@ -31,16 +32,13 @@ export default function CreateScreen() {
   const contactsState = useContacts();
   const contacts = contactsState.contacts;
   const [invited, setInvited] = useState<ReadonlySet<string>>(() => new Set());
-  const [storageGb, setStorageGb] = useState(0);
+  const [storageMb, setStorageMb] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const storage = account?.consumables.storage;
-  const available = Math.max(
-    0,
-    Math.floor(((storage?.bytes ?? 0) - (storage?.spend ?? 0)) / 1024 ** 3),
-  );
-  const most = available;
-  const size = Math.min(storageGb, most);
+  const available = storage?.available ?? 0;
+  const most = Math.floor(available / 1024 ** 2);
+  const chosenMb = Math.min(storageMb, most);
 
   useEffect(() => {
     void loadContacts();
@@ -80,13 +78,13 @@ export default function CreateScreen() {
         onToggle={toggle}
       />
       <Slider
-        value={size}
-        onChange={setStorageGb}
+        value={chosenMb}
+        onChange={setStorageMb}
         min={0}
         max={most}
-        valueLabel={`${size} ${t('unit.gb')}`}
-        minLabel={`0 ${t('unit.gb')}`}
-        maxLabel={`${most} ${t('unit.gb')}`}
+        valueLabel={size(chosenMb * 1024 ** 2)}
+        minLabel={size(0)}
+        maxLabel={size(most * 1024 ** 2)}
         label={t('create.storage')}
       />
       <Button
@@ -104,7 +102,7 @@ export default function CreateScreen() {
                 description: description.trim(),
                 eventStart: from.toISOString(),
                 eventEnd: to?.toISOString() ?? null,
-                storageBytes: size * 1024 ** 3,
+                storage: chosenMb * 1024 ** 2,
               });
               const usernames = contacts.flatMap((contact) =>
                 invited.has(contact.userId) && contact.username ? [contact.username] : [],

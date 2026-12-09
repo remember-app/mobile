@@ -80,8 +80,16 @@ export function toCursorPage<From, To>(
 
 export function toConsumable(wire: ConsumableWire): Consumable {
   return {
-    tokens: { tokens: count(wire.tokens.tokens), spend: count(wire.tokens.spend) },
-    storage: { bytes: count(wire.storage.bytes), spend: count(wire.storage.spend) },
+    money: {
+      balance: count(wire.money.balance),
+      hold: count(wire.money.hold),
+      available: count(wire.money.available),
+    },
+    storage: {
+      total: count(wire.storage.total),
+      used: count(wire.storage.used),
+      available: count(wire.storage.available),
+    },
   };
 }
 
@@ -130,7 +138,10 @@ export function toMember(wire: MemberWire): Member {
     username: wire.username,
     name: wire.name,
     role: wire.role,
-    consumables: toConsumable(wire.consumables),
+    contributions: {
+      money: count(wire.contributions.money),
+      storage: count(wire.contributions.storage),
+    },
     contribution: wire.contribution,
     joinedAt: date(wire.joinedAt),
     invitedBy: wire.invitedBy,
@@ -288,6 +299,13 @@ export function toMontage(wire: MontageWire): Montage {
     status: wire.status,
     manifest: wire.manifest,
     journal: wire.journal,
+    charge: wire.charge
+      ? {
+          quote: count(wire.charge.quote),
+          actual: wire.charge.actual === null ? null : count(wire.charge.actual),
+          status: wire.charge.status,
+        }
+      : null,
     createdAt: date(wire.createdAt),
     error: wire.error,
   };

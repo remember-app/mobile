@@ -100,7 +100,7 @@ export default function PickScreen() {
     .filter((upload) => upload.projectId === (id as ProjectId))
     .reduce((sum, upload) => sum + upload.sizeBytes, 0);
   const available = project
-    ? Math.max(0, project.consumables.storage.bytes - project.consumables.storage.spend - reserved)
+    ? Math.max(0, project.consumables.storage.total - project.consumables.storage.used - reserved)
     : null;
   const availableRef = useRef(available);
   availableRef.current = available;

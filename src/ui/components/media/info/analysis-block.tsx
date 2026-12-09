@@ -13,7 +13,7 @@ import {
 import { analyzeItems, previewAnalysis } from '@/integrations/api';
 import type { Item } from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
-import { scoreColor } from '@/ui/format';
+import { money, scoreColor } from '@/ui/format';
 import { useAnalysisJobs } from '@/ui/hooks';
 import { IconButton } from '@/ui/kit/controls/button';
 import { Divider } from '@/ui/kit/primitives/bits';
@@ -69,7 +69,7 @@ export function AnalysisBlock({ projectId, item }: { projectId: ProjectId; item:
         Alert.alert(t('photo.analysis'), t('photo.analysisAlready'));
         return;
       }
-      Alert.alert(t('photo.analyzeTitle'), t('photo.analyzeCost', { tokens: quote.tokens }), [
+      Alert.alert(t('photo.analyzeTitle'), t('photo.analyzeCost', { amount: money(quote.quote) }), [
         { text: t('action.cancel'), style: 'cancel' },
         { text: t('montage.analyze'), onPress: () => void run(token) },
       ]);

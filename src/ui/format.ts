@@ -16,6 +16,15 @@ export function size(bytes: number): string {
   return bytes >= 1024 ** 3 ? gigabytes(bytes / 1024 ** 3) : megabytes(bytes);
 }
 
+export function money(nanos: number): string {
+  return new Intl.NumberFormat(locale(), {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(nanos / 1_000_000_000);
+}
+
 export function dayMonth(value: Date): string {
   return new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long' }).format(value);
 }

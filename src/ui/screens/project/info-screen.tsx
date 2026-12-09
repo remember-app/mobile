@@ -3,7 +3,12 @@ import { Coins, HardDrive, Settings2, Users } from 'lucide-react-native';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { loadMembers, loadProjects, shareProjectConsumables } from '@/functionality';
+import {
+  loadMembers,
+  loadProjects,
+  releaseProjectConsumables,
+  shareProjectConsumables,
+} from '@/functionality';
 import type { ProjectId } from '@/types/id';
 import { StatRing } from '@/ui/components/common/stat-ring';
 import { ProjectMusic } from '@/ui/components/music/project-music';
@@ -13,7 +18,7 @@ import { MemberSheet } from '@/ui/components/people/member-sheet';
 import { InviteBlocks } from '@/ui/components/project/invite-blocks';
 import { LabelsManager } from '@/ui/components/project/labels-manager';
 import { confirmAction } from '@/ui/confirm';
-import { number } from '@/ui/format';
+import { money, size } from '@/ui/format';
 import { useAccount, useMembers, useProjectCard } from '@/ui/hooks';
 import { Board, pageBody } from '@/ui/kit/chrome/bars';
 import { BottomSheet } from '@/ui/kit/chrome/bottom-sheet';
@@ -24,9 +29,10 @@ import { Text } from '@/ui/kit/primitives/text';
 import { BackBar, Missing } from '@/ui/screens/chrome';
 import { space, themed, useTheme } from '@/ui/theme';
 
-type Metric = 'people' | 'gb' | 'tokens';
+type Metric = 'people' | 'storage' | 'money';
 
-const GIB = 1024 ** 3;
+const MIB = 1024 ** 2;
+const DOLLAR = 1_000_000_000;
 
 export default function ProjectInfoScreen() {
   const { t } = useTranslation();
@@ -41,8 +47,8 @@ export default function ProjectInfoScreen() {
   const account = useAccount();
   const [metric, setMetric] = useState<Metric | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [gbAmount, setGbAmount] = useState(1);
-  const [tokenAmount, setTokenAmount] = useState(10);
+  const [storageMb, setStorageMb] = useState(1);
+  const [moneyDollars, setMoneyDollars] = useState(1);
 
   useEffect(() => {
     void loadProjects();
@@ -58,39 +64,54 @@ export default function ProjectInfoScreen() {
     ? (members.find((member) => member.userId === selectedId) ?? null)
     : null;
   const storage = project.consumables.storage;
-  const tokens = project.consumables.tokens;
-  const ownStorage = account
-    ? Math.max(0, (account.consumables.storage.bytes - account.consumables.storage.spend) / GIB)
-    : 0;
-  const ownTokens = account
-    ? Math.max(0, account.consumables.tokens.tokens - account.consumables.tokens.spend)
-    : 0;
-  const gbMax = Math.max(1, Math.floor(ownStorage));
-  const gbValue = Math.min(gbAmount, gbMax);
-  const tokenMax = Math.max(1, Math.floor(ownTokens));
-  const tokenValue = Math.min(tokenAmount, tokenMax);
-  const used = storage.spend / GIB;
-  const capacity = storage.bytes / GIB;
-  const leftTokens = Math.max(0, tokens.tokens - tokens.spend);
+  const funds = project.consumables.money;
+  const ownStorage = account ? account.consumables.storage.available : 0;
+  const ownMoney = account ? account.consumables.money.available : 0;
+  const storageMax = Math.max(1, Math.floor(ownStorage / MIB));
+  const storageValue = Math.min(storageMb, storageMax);
+  const moneyMax = Math.max(1, Math.floor(ownMoney / DOLLAR));
+  const moneyValue = Math.min(moneyDollars, moneyMax);
+  const used = storage.used;
+  const capacity = storage.total;
+  const totalMoney = Math.max(0, funds.balance);
+  const leftMoney = funds.available;
 
   const shareStorage = () => {
     confirmAction({
       confirm: t('info.share'),
       onConfirm: () => {
-        void shareProjectConsumables(projectId, { storageBytes: gbValue * GIB }).then(() =>
-          setGbAmount(1),
+        void shareProjectConsumables(projectId, { storage: storageValue * MIB }).then(() =>
+          setStorageMb(1),
         );
       },
     });
   };
 
-  const shareTokens = () => {
+  const shareMoney = () => {
     confirmAction({
       confirm: t('info.share'),
       onConfirm: () => {
-        void shareProjectConsumables(projectId, { tokens: tokenValue }).then(() =>
-          setTokenAmount(10),
+        void shareProjectConsumables(projectId, { money: moneyValue * DOLLAR }).then(() =>
+          setMoneyDollars(1),
         );
+      },
+    });
+  };
+
+  const releaseStorage = () => {
+    confirmAction({
+      confirm: t('info.release'),
+      onConfirm: () => {
+        void releaseProjectConsumables(projectId, { storage: true });
+      },
+    });
+  };
+
+  const releaseMoney = () => {
+    confirmAction({
+      confirm: t('info.release'),
+      onConfirm: () => {
+        void releaseProjectConsumables(projectId, { money: true });
       },
     });
   };
@@ -126,14 +147,14 @@ export default function ProjectInfoScreen() {
           <Stat
             icon={<HardDrive size={26} color={color.paper} />}
             value={capacity > 0 ? used / capacity : 0}
-            label={`${number(used)} / ${number(capacity)}`}
-            onPress={() => setMetric('gb')}
+            label={`${size(used)} / ${size(capacity)}`}
+            onPress={() => setMetric('storage')}
           />
           <Stat
             icon={<Coins size={26} color={color.paper} />}
-            value={tokens.tokens > 0 ? leftTokens / tokens.tokens : 0}
-            label={`${number(leftTokens)} / ${number(tokens.tokens)}`}
-            onPress={() => setMetric('tokens')}
+            value={totalMoney > 0 ? leftMoney / totalMoney : 0}
+            label={`${money(leftMoney)} / ${money(totalMoney)}`}
+            onPress={() => setMetric('money')}
           />
         </Card>
 
@@ -154,43 +175,55 @@ export default function ProjectInfoScreen() {
           {metric === 'people' ? (
             <InviteBlocks projectId={projectId} projectTitle={project.title} />
           ) : null}
-          {metric === 'gb' ? (
+          {metric === 'storage' ? (
             <>
               <Slider
-                value={gbValue}
-                onChange={setGbAmount}
+                value={storageValue}
+                onChange={setStorageMb}
                 min={1}
-                max={gbMax}
-                valueLabel={`${number(gbValue)} ${t('unit.gb')}`}
-                minLabel={`1 ${t('unit.gb')}`}
-                maxLabel={`${number(gbMax)} ${t('unit.gb')}`}
+                max={storageMax}
+                valueLabel={size(storageValue * MIB)}
+                minLabel={size(MIB)}
+                maxLabel={size(storageMax * MIB)}
                 label={t('info.shareStorage')}
               />
               <Button
                 label={t('info.share')}
                 variant="secondary"
-                disabled={ownStorage < 1}
+                disabled={ownStorage < MIB}
                 onPress={shareStorage}
+              />
+              <Button
+                label={t('info.releaseStorage')}
+                variant="secondary"
+                disabled={capacity - used <= 0}
+                onPress={releaseStorage}
               />
             </>
           ) : null}
-          {metric === 'tokens' ? (
+          {metric === 'money' ? (
             <>
               <Slider
-                value={tokenValue}
-                onChange={setTokenAmount}
+                value={moneyValue}
+                onChange={setMoneyDollars}
                 min={1}
-                max={tokenMax}
-                valueLabel={`${number(tokenValue)}`}
-                minLabel="1"
-                maxLabel={`${number(tokenMax)}`}
-                label={t('info.shareTokens')}
+                max={moneyMax}
+                valueLabel={money(moneyValue * DOLLAR)}
+                minLabel={money(DOLLAR)}
+                maxLabel={money(moneyMax * DOLLAR)}
+                label={t('info.shareMoney')}
               />
               <Button
                 label={t('info.share')}
                 variant="secondary"
-                disabled={ownTokens < 1}
-                onPress={shareTokens}
+                disabled={ownMoney < DOLLAR}
+                onPress={shareMoney}
+              />
+              <Button
+                label={t('info.releaseMoney')}
+                variant="secondary"
+                disabled={funds.available <= 0}
+                onPress={releaseMoney}
               />
             </>
           ) : null}

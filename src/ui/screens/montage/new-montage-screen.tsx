@@ -96,7 +96,7 @@ export default function NewMontageScreen() {
   const [height, setHeight] = useState(0);
   const [headHeight, setHeadHeight] = useState(0);
   const [templates, setTemplates] = useState<MontageTemplate[] | null>(null);
-  const [preview, setPreview] = useState<{ problems: string[]; tokens: number } | null>(null);
+  const [preview, setPreview] = useState<{ problems: string[]; quote: number } | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -254,15 +254,11 @@ export default function NewMontageScreen() {
     });
   }, [draft.includeItemIds, draft.requiredItemIds, shots]);
 
-  const projectFree = project
-    ? project.consumables.tokens.tokens - project.consumables.tokens.spend
-    : 0;
-  const userFree = account
-    ? account.consumables.tokens.tokens - account.consumables.tokens.spend
-    : 0;
-  const tokens = preview?.tokens ?? 0;
-  const payFrom: 'project' | 'user' = payer ?? (projectFree >= tokens ? 'project' : 'user');
-  const funded = (payFrom === 'project' ? projectFree : userFree) >= tokens;
+  const projectFree = project ? project.consumables.money.available : 0;
+  const userFree = account ? account.consumables.money.available : 0;
+  const quote = preview?.quote ?? 0;
+  const payFrom: 'project' | 'user' = payer ?? (projectFree >= quote ? 'project' : 'user');
+  const funded = (payFrom === 'project' ? projectFree : userFree) >= quote;
   const blocked =
     preview === null || preview.problems.length > 0 || !funded || busy || photos.length === 0;
 
@@ -484,7 +480,7 @@ export default function NewMontageScreen() {
                   }))}
                   director={director}
                   prompt={prompt}
-                  tokens={tokens}
+                  quote={quote}
                   payer={payFrom}
                   onPayer={setPayer}
                   projectFree={projectFree}

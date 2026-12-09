@@ -202,7 +202,7 @@ export async function createProject(input: {
   description?: string;
   eventStart: string;
   eventEnd?: string | null;
-  storageBytes?: number;
+  storage?: number;
 }): Promise<ProjectCard> {
   const token = currentToken();
   if (!token) throw new Error('not signed in');

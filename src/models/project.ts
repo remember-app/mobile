@@ -45,7 +45,10 @@ export type Member = {
   username: string | null;
   name: string | null;
   role: Role;
-  consumables: Consumable;
+  contributions: {
+    money: number;
+    storage: number;
+  };
   contribution: Contribution;
   joinedAt: Date;
   invitedBy: UserId | null;

@@ -3,13 +3,15 @@ import type { SessionId, UserId } from '@/types/id';
 export type Language = 'ru' | 'en';
 
 export type Consumable = {
-  tokens: {
-    tokens: number;
-    spend: number;
+  money: {
+    balance: number;
+    hold: number;
+    available: number;
   };
   storage: {
-    bytes: number;
-    spend: number;
+    total: number;
+    used: number;
+    available: number;
   };
 };
 

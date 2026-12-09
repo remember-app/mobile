@@ -10,7 +10,7 @@ import type { ProjectId } from '@/types/id';
 import { StatRing } from '@/ui/components/common/stat-ring';
 import { Person } from '@/ui/components/people/person';
 import { confirmAction } from '@/ui/confirm';
-import { number } from '@/ui/format';
+import { money, size } from '@/ui/format';
 import { useAccount, useProjectCard } from '@/ui/hooks';
 import { BottomSheet } from '@/ui/kit/chrome/bottom-sheet';
 import { IconButton } from '@/ui/kit/controls/button';
@@ -52,7 +52,7 @@ export function MemberSheet({
   const [switchWidth, setSwitchWidth] = useState(0);
   const options = member
     ? CONTRIBUTIONS.filter(
-        (option) => option.value !== 'more_coming' || member.consumables.storage.spend > 0,
+        (option) => option.value !== 'more_coming' || member.contributions.storage > 0,
       )
     : CONTRIBUTIONS;
   const index = Math.max(
@@ -116,39 +116,15 @@ export function MemberSheet({
           {member.role === 'viewer' ? null : (
             <View style={styles.stats}>
               <StatTile
-                value={share(
-                  member.consumables.tokens.tokens,
-                  project?.consumables.tokens.tokens ?? 0,
-                )}
-                amount={number(member.consumables.tokens.tokens)}
+                value={share(member.contributions.money, project?.consumables.money.balance ?? 0)}
+                amount={money(member.contributions.money)}
                 label={t('members.shared')}
                 icon={<Coins size={18} color={color.muted} />}
               />
               <StatTile
-                value={share(
-                  member.consumables.tokens.spend,
-                  project?.consumables.tokens.tokens ?? 0,
-                )}
-                amount={number(member.consumables.tokens.spend)}
-                label={t('members.spent')}
-                icon={<Coins size={18} color={color.muted} />}
-              />
-              <StatTile
-                value={share(
-                  member.consumables.storage.bytes,
-                  project?.consumables.storage.bytes ?? 0,
-                )}
-                amount={number(member.consumables.storage.bytes / 1024 ** 3)}
+                value={share(member.contributions.storage, project?.consumables.storage.total ?? 0)}
+                amount={size(member.contributions.storage)}
                 label={t('members.shared')}
-                icon={<HardDrive size={18} color={color.muted} />}
-              />
-              <StatTile
-                value={share(
-                  member.consumables.storage.spend,
-                  project?.consumables.storage.bytes ?? 0,
-                )}
-                amount={number(member.consumables.storage.spend / 1024 ** 3)}
-                label={t('members.spent')}
                 icon={<HardDrive size={18} color={color.muted} />}
               />
             </View>

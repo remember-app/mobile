@@ -144,7 +144,11 @@ export {
   setNetworkOverride,
   subscribeNetwork,
 } from './network/network';
-export { type ConsumableShare, shareProjectConsumables } from './project/consumables';
+export {
+  type ConsumableShare,
+  releaseProjectConsumables,
+  shareProjectConsumables,
+} from './project/consumables';
 export {
   acceptInvite,
   checkInvite,

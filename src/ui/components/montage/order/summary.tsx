@@ -10,7 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
-import { duration } from '@/ui/format';
+import { duration, money } from '@/ui/format';
 import { Segment } from '@/ui/kit/controls/segment';
 import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { Card } from '@/ui/kit/primitives/card';
@@ -36,7 +36,7 @@ export function OrderSummary({
   songs,
   director,
   prompt,
-  tokens,
+  quote,
   payer,
   onPayer,
   projectFree,
@@ -56,7 +56,7 @@ export function OrderSummary({
   songs: readonly SummarySong[];
   director: boolean;
   prompt: string | null;
-  tokens: number;
+  quote: number;
   payer: 'project' | 'user';
   onPayer: (value: 'project' | 'user') => void;
   projectFree: number;
@@ -158,7 +158,7 @@ export function OrderSummary({
               <Text role="row" style={styles.costWords}>
                 {t('montage.order.tokens')}
               </Text>
-              <Text role="title">{tokens}</Text>
+              <Text role="title">{money(quote)}</Text>
             </View>
             <Segment<'project' | 'user'>
               label={t('montage.order.payer')}
@@ -174,9 +174,9 @@ export function OrderSummary({
               value={payer}
               onChange={onPayer}
             />
-            {!funded && tokens > 0 ? (
+            {!funded && quote > 0 ? (
               <Text role="meta" tone="danger">
-                {t('montage.order.tokensShort', { left: free })}
+                {t('montage.order.tokensShort', { left: money(free) })}
               </Text>
             ) : null}
           </>

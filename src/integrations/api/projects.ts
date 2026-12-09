@@ -3,7 +3,11 @@ import type { Page } from '@/types/api';
 import type { ProjectId } from '@/types/id';
 
 import { query, request } from './client';
+import type { ReleaseRequest, ReleaseResponse } from './contract';
 import { toPage, toProject, toProjectCard } from './map';
+
+export type { ReleaseRequest, ReleaseResponse } from './contract';
+
 import type { OffsetPageWire, ProjectCardWire, ProjectWire } from './wire';
 
 export type ProjectPage = { limit?: number; offset?: number };
@@ -13,7 +17,7 @@ export type NewProject = {
   description?: string;
   eventStart: string;
   eventEnd?: string | null;
-  storageBytes?: number;
+  storage?: number;
 };
 
 export type ProjectPatch = {
@@ -53,4 +57,16 @@ export function updateProject(
 
 export function deleteProject(token: string, projectId: ProjectId): Promise<{ ok: true }> {
   return request(`/v1/projects/${projectId}`, { method: 'DELETE', token });
+}
+
+export function releaseProject(
+  token: string,
+  projectId: ProjectId,
+  release: ReleaseRequest,
+): Promise<ReleaseResponse> {
+  return request<ReleaseResponse>(`/v1/projects/${projectId}/release`, {
+    method: 'POST',
+    body: release,
+    token,
+  });
 }
