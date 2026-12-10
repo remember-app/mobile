@@ -12,11 +12,19 @@ export type MontageStatus = 'queued' | 'processing' | 'done' | 'failed';
 export type MontageSettings = {
   targetSeconds: number;
   prompt: string | null;
+  preferences: string[];
   dimensions: { width: number; height: number };
   musicIds: MediaId[];
 };
 
-export type MontageOrder = MontageSettings & {
+export type MontagePreferenceSelection = {
+  id: string;
+  groupId: string;
+  prompt: string;
+};
+
+export type MontageOrder = Omit<MontageSettings, 'preferences'> & {
+  preferences: MontagePreferenceSelection[];
   includeItemIds: string[];
   requiredItemIds: string[];
   templateId: string | null;
@@ -56,6 +64,33 @@ export type Montage = {
   error: string | null;
 };
 
+export type MontagePreferenceGroup = {
+  id: string;
+  about: Record<Language, { name: string; description: string | null; question: string }>;
+  multiple: boolean;
+  position: number;
+};
+
+export type MontagePreference = {
+  id: string;
+  groupId: string;
+  about: Record<Language, { name: string; description: string | null }>;
+  prompt: string;
+  path: string | null;
+  value: unknown;
+  position: number;
+};
+
+export type MontagePreferenceCatalog = {
+  groups: MontagePreferenceGroup[];
+  preferences: MontagePreference[];
+};
+
+export type MontageTemplateSettings = Omit<MontageSettings, 'dimensions' | 'preferences'> & {
+  dimensions: { width: number; height: number } | null;
+  preferences: string[];
+};
+
 export type MontageTemplate = {
   id: TemplateId;
   about: Record<
@@ -65,10 +100,11 @@ export type MontageTemplate = {
       description: string;
     }
   >;
-  settings: MontageSettings;
+  settings: MontageTemplateSettings;
   coverId: MediaId | null;
   coverUrl: string | null;
   referenceMediaId: MediaId | null;
+  maxSeconds: number;
 };
 
 export function montageStage(montage: Montage): MontageStage {

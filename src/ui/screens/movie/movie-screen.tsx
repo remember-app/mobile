@@ -63,13 +63,11 @@ export default function MovieScreen() {
   const [promptOpen, setPromptOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
-  const hadMovie = useRef(movies.items.some((entry) => entry.id === movieId));
-
   useEffect(() => {
-    if (!hadMovie.current) void loadMovies(projectId, true).catch(() => undefined);
+    void loadMovies(projectId, true).catch(() => undefined);
     void loadMembers(projectId);
     void loadGallery(projectId).catch(() => undefined);
-  }, [projectId]);
+  }, [projectId, movieId]);
 
   if (!movie) {
     return (

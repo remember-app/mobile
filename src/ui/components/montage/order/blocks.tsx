@@ -1,4 +1,4 @@
-import { ChevronRight, Music, Sparkles, VolumeX } from 'lucide-react-native';
+import { ChevronRight, Music, VolumeX } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
@@ -36,12 +36,10 @@ function Fact({ item }: { item: FactItem }) {
 export function MusicCard({
   songs,
   group,
-  director,
   onPress,
 }: {
   songs: readonly SummarySong[];
   group?: string | null;
-  director?: boolean;
   onPress?: () => void;
 }) {
   const { t } = useTranslation();
@@ -55,19 +53,7 @@ export function MusicCard({
       onPress={onPress}
       label={onPress ? t('montage.order.musicTitle') : undefined}
     >
-      {director ? (
-        <>
-          <View style={[styles.sign, { backgroundColor: color.raise }]}>
-            <Sparkles size={18} color={color.paper} />
-          </View>
-          <View style={styles.rowWords}>
-            <Text role="row">{t('montage.order.musicTitle')}</Text>
-            <Text role="meta" tone="muted">
-              {t('montage.order.directorChoice')}
-            </Text>
-          </View>
-        </>
-      ) : first ? (
+      {first ? (
         <>
           <View style={styles.cover}>
             {first.coverUrl ? (

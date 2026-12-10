@@ -119,6 +119,7 @@ export {
 export {
   createMontage,
   hydrateMontages,
+  loadMontagePreferences,
   loadMontages,
   loadMontageTemplates,
   type MontagesState,

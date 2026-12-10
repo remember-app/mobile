@@ -1,4 +1,4 @@
-import { requireToken, refreshSession } from '@/functionality/auth/session';
+import { refreshSession, requireToken } from '@/functionality/auth/session';
 import { buyStorage as apiBuyStorage } from '@/integrations/api';
 
 export async function buyStorage(storage: number): Promise<{ storage: number; cost: number }> {

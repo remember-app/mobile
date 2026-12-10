@@ -18,6 +18,7 @@ import {
   loadLabels,
   loadLibrarySongs,
   loadMembers,
+  loadMontagePreferences,
   loadMontages,
   loadMontageTemplates,
   loadMoreGallery,
@@ -29,7 +30,13 @@ import {
   updateProject,
 } from '@/functionality';
 import { isApiError } from '@/integrations/api';
-import { itemDate, itemThumb, type MontageTemplate, songPool } from '@/models';
+import {
+  itemDate,
+  itemThumb,
+  type MontagePreferenceCatalog,
+  type MontageTemplate,
+  songPool,
+} from '@/models';
 import type { ProjectId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { FilterControl } from '@/ui/components/gallery/filter-control';
@@ -51,6 +58,7 @@ import { TemplatesPage } from '@/ui/components/montage/order/templates';
 import {
   type Draft,
   dimensionsOf,
+  dominantOrientation,
   OrderActions,
   OrderHead,
   OrderPage,
@@ -96,12 +104,17 @@ export default function NewMontageScreen() {
   const [height, setHeight] = useState(0);
   const [headHeight, setHeadHeight] = useState(0);
   const [templates, setTemplates] = useState<MontageTemplate[] | null>(null);
-  const [preview, setPreview] = useState<{ problems: string[]; quote: number } | null>(null);
+  const [catalog, setCatalog] = useState<MontagePreferenceCatalog | null>(null);
+  const [templateMax, setTemplateMax] = useState(600);
+  const [preview, setPreview] = useState<{
+    problems: string[];
+    quote: number;
+    maxSeconds: number;
+  } | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [payer, setPayer] = useState<'project' | 'user' | null>(null);
-  const [director, setDirector] = useState(false);
   const galleryViewer = useGalleryViewer();
   const mediaInfo = useMediaInfo(projectId, gallery.items);
   const [description, setDescription] = useState('');
@@ -118,6 +131,9 @@ export default function NewMontageScreen() {
 
   useEffect(() => {
     loadMontageTemplates(projectId).then(setTemplates, () => setTemplates([]));
+    loadMontagePreferences(projectId).then(setCatalog, () =>
+      setCatalog({ groups: [], preferences: [] }),
+    );
     void loadProjects();
     void loadGallery(projectId);
     void loadProjectSongs(projectId);
@@ -158,6 +174,13 @@ export default function NewMontageScreen() {
 
   const dimensions = dimensionsOf(draft.orientation);
   const prompt = draft.prompt.trim() || null;
+  const previewMax =
+    preview && preview.maxSeconds > 0 ? Math.floor(preview.maxSeconds) : templateMax;
+  const targetMax = Math.max(10, Math.min(templateMax, previewMax));
+
+  useEffect(() => {
+    setDraft((was) => (was.targetSeconds > targetMax ? { ...was, targetSeconds: targetMax } : was));
+  }, [targetMax]);
 
   const thumbnails = useMemo(
     () =>
@@ -181,6 +204,7 @@ export default function NewMontageScreen() {
         config: {
           targetSeconds: draft.targetSeconds,
           prompt,
+          preferences: draft.preferences,
           dimensions: dimensionsOf(draft.orientation),
           musicIds: draft.musicIds,
           includeItemIds: draft.includeItemIds,
@@ -203,6 +227,7 @@ export default function NewMontageScreen() {
     draft.includeItemIds,
     draft.musicIds,
     draft.orientation,
+    draft.preferences,
     draft.requiredItemIds,
     draft.targetSeconds,
     draft.templateId,
@@ -271,39 +296,30 @@ export default function NewMontageScreen() {
     setIndex(target);
   };
 
-  const pickTemplate = (template: MontageTemplate | null) => {
-    if (!template) {
-      change({ templateId: null, name: defaultName });
-      return;
-    }
-    setDirector(false);
+  const pickTemplate = (template: MontageTemplate) => {
+    const sizes = gallery.items.map((item) => item.media.meta.dimensions);
+    const max = Math.max(10, Math.min(600, Math.floor(template.maxSeconds)));
+    setTemplateMax(max);
     change({
       templateId: template.id,
       name: template.about[account?.language ?? 'ru'].name,
-      targetSeconds: template.settings.targetSeconds,
-      orientation: orientationOf(template.settings.dimensions),
+      targetSeconds: Math.min(template.settings.targetSeconds, max),
+      orientation: template.settings.dimensions
+        ? orientationOf(template.settings.dimensions)
+        : dominantOrientation(sizes),
       prompt: template.settings.prompt ?? '',
+      preferences: template.settings.preferences,
       musicIds: template.settings.musicIds,
     });
+    go(1);
   };
 
-  const chooseDirector = (on: boolean) => {
-    setDirector(on);
-    change({ musicIds: on ? songs.map((song) => song.originalId) : [] });
-  };
-
-  const chooseSong = (mediaId: string) => {
-    if (director) {
-      setDirector(false);
-      change({ musicIds: [mediaId] });
-      return;
-    }
+  const chooseSong = (mediaId: string) =>
     change((was) => ({
       musicIds: was.musicIds.includes(mediaId)
         ? was.musicIds.filter((entry) => entry !== mediaId)
         : [...was.musicIds, mediaId],
     }));
-  };
 
   const toggleShot = (itemId: string) =>
     change((was) => {
@@ -343,6 +359,7 @@ export default function NewMontageScreen() {
           name: draft.name.trim() || defaultName,
           targetSeconds: draft.targetSeconds,
           prompt,
+          preferences: draft.preferences,
           dimensions,
           musicIds: draft.musicIds,
           includeItemIds: draft.includeItemIds,
@@ -427,6 +444,9 @@ export default function NewMontageScreen() {
               eventDescription={description}
               onEventDescription={setDescription}
               onEventDescriptionDone={saveDescription}
+              catalog={catalog}
+              language={account?.language ?? 'ru'}
+              targetMax={targetMax}
               onChange={change}
             />
             <ShotsPage
@@ -458,10 +478,9 @@ export default function NewMontageScreen() {
               top={headHeight}
               bottom={bottom}
               songs={songs}
-              director={director}
               musicIds={draft.musicIds}
-              onDirector={chooseDirector}
               onSelect={chooseSong}
+              active={index === 3}
             />
             <OrderPage width={width} height={height}>
               <OrderScroll top={headHeight} bottom={bottom}>
@@ -478,7 +497,6 @@ export default function NewMontageScreen() {
                     author: song.author,
                     coverUrl: song.coverUrl,
                   }))}
-                  director={director}
                   prompt={prompt}
                   quote={quote}
                   payer={payFrom}

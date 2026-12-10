@@ -10,6 +10,7 @@ import type {
   Media,
   Member,
   Montage,
+  MontagePreferenceCatalog,
   MontageTemplate,
   Movie,
   Project,
@@ -39,6 +40,7 @@ import type {
   LoginResultWire,
   MediaWire,
   MemberWire,
+  MontagePreferencesWire,
   MontageTemplateWire,
   MontageWire,
   MovieWire,
@@ -322,13 +324,19 @@ export function toMontageTemplate(wire: MontageTemplateWire): MontageTemplate {
     settings: {
       targetSeconds: wire.settings.targetSeconds,
       prompt: wire.settings.prompt,
-      dimensions: wire.settings.dimensions,
+      preferences: wire.settings.preferences ?? [],
+      dimensions: wire.settings.dimensions ?? null,
       musicIds: wire.settings.musicIds,
     },
     coverId: wire.coverId,
     coverUrl: wire.coverUrl,
     referenceMediaId: wire.referenceMediaId,
+    maxSeconds: wire.maxSeconds ?? 600,
   };
+}
+
+export function toMontagePreferences(wire: MontagePreferencesWire): MontagePreferenceCatalog {
+  return { groups: wire.groups, preferences: wire.preferences };
 }
 
 export function toMovie(wire: MovieWire): Movie {

@@ -84,9 +84,7 @@ export function BottomSheet({ visible, onClose, size = 'auto', children }: Props
               <View style={[styles.grabber, { backgroundColor: color.lineStrong }]} />
             </View>
           </GestureDetector>
-          <Pressable onPress={() => undefined} style={[styles.content, tall ? styles.fill : null]}>
-            {children}
-          </Pressable>
+          <View style={[styles.content, tall ? styles.fill : null]}>{children}</View>
         </Animated.View>
       </GestureHandlerRootView>
     </Modal>

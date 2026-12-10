@@ -34,7 +34,6 @@ export function OrderSummary({
   shotsCount,
   requiredCount,
   songs,
-  director,
   prompt,
   quote,
   payer,
@@ -54,7 +53,6 @@ export function OrderSummary({
   shotsCount: number;
   requiredCount: number;
   songs: readonly SummarySong[];
-  director: boolean;
   prompt: string | null;
   quote: number;
   payer: 'project' | 'user';
@@ -131,7 +129,7 @@ export function OrderSummary({
         ]}
       />
 
-      <MusicCard songs={songs} director={director} />
+      <MusicCard songs={songs} />
       <PromptCard prompt={prompt} />
 
       <Card style={styles.cost}>

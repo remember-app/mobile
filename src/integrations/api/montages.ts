@@ -1,10 +1,14 @@
-import type { Montage, MontageTemplate } from '@/models';
+import type { Montage, MontagePreferenceCatalog, MontageTemplate } from '@/models';
 import type { Page } from '@/types/api';
 import type { MontageId, ProjectId } from '@/types/id';
 
 import { query, request } from './client';
-import type { MontageCreateRequest, MontagePreviewResponse } from './contract';
-import { toMontage, toMontageTemplate, toPage } from './map';
+import type {
+  MontageCreateRequest,
+  MontagePreferencesResponse,
+  MontagePreviewResponse,
+} from './contract';
+import { toMontage, toMontagePreferences, toMontageTemplate, toPage } from './map';
 import type { MontageTemplateWire, MontageWire, OffsetPageWire } from './wire';
 
 export function listMontages(
@@ -69,4 +73,13 @@ export function listMontageTemplates(
   return request<MontageTemplateWire[]>(`/v1/projects/${projectId}/montage-templates`, {
     token,
   }).then((wire) => wire.map(toMontageTemplate));
+}
+
+export function listMontagePreferences(
+  token: string,
+  projectId: ProjectId,
+): Promise<MontagePreferenceCatalog> {
+  return request<MontagePreferencesResponse>(`/v1/projects/${projectId}/montage-preferences`, {
+    token,
+  }).then(toMontagePreferences);
 }

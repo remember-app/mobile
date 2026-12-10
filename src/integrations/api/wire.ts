@@ -18,6 +18,9 @@ import type {
   LoginStartResponse,
   MediaResponse,
   MemberResponse,
+  MontagePreferenceGroupResponse,
+  MontagePreferenceResponse,
+  MontagePreferencesResponse,
   MontageResponse,
   MontageTemplateResponse,
   MovieResponse,
@@ -80,6 +83,9 @@ export type SongWithUrlWire = SongWithUrlResponse;
 
 export type MontageWire = MontageResponse;
 export type MontageTemplateWire = MontageTemplateResponse;
+export type MontagePreferenceGroupWire = MontagePreferenceGroupResponse;
+export type MontagePreferenceWire = MontagePreferenceResponse;
+export type MontagePreferencesWire = MontagePreferencesResponse;
 export type MovieWire = MovieResponse;
 export type MoviesPageWire = MoviesPageResponse;
 

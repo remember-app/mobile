@@ -7,20 +7,59 @@ export type MontageStatus = 'queued' | 'processing' | 'done' | 'failed';
 export type MontageSettingsResponse = {
   targetSeconds: number;
   prompt: string | null;
+  preferences: string[];
   dimensions: { width: number; height: number };
   musicIds: string[];
 };
 
-export type MontageOrderResponse = MontageSettingsResponse & {
+export type MontagePreferenceSelectionResponse = {
+  id: string;
+  groupId: string;
+  prompt: string;
+};
+
+export type MontageOrderResponse = Omit<MontageSettingsResponse, 'preferences'> & {
+  preferences: MontagePreferenceSelectionResponse[];
   includeItemIds: string[];
   requiredItemIds: string[];
   templateId: string | null;
   name: string | null;
 };
 
+export type MontagePreferenceGroupResponse = {
+  id: string;
+  about: Record<Language, { name: string; description: string | null; question: string }>;
+  multiple: boolean;
+  position: number;
+};
+
+export type MontagePreferenceResponse = {
+  id: string;
+  groupId: string;
+  about: Record<Language, { name: string; description: string | null }>;
+  prompt: string;
+  path: string | null;
+  value: unknown;
+  position: number;
+};
+
+export type MontagePreferencesResponse = {
+  groups: MontagePreferenceGroupResponse[];
+  preferences: MontagePreferenceResponse[];
+};
+
+export type MontageTemplateSettingsResponse = Omit<
+  MontageSettingsResponse,
+  'dimensions' | 'preferences'
+> & {
+  dimensions: { width: number; height: number } | null;
+  preferences: string[];
+};
+
 export type MontagePreviewResponse = {
   problems: string[];
   quote: number;
+  maxSeconds: number;
 };
 
 export type MontageManifestResponse = {
@@ -75,8 +114,9 @@ export type MontageTemplateResponse = {
       description: string;
     }
   >;
-  settings: MontageSettingsResponse;
+  settings: MontageTemplateSettingsResponse;
   coverId: string | null;
   coverUrl: string | null;
   referenceMediaId: string | null;
+  maxSeconds: number;
 };

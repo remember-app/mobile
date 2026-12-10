@@ -18,6 +18,7 @@ export type Draft = {
   targetSeconds: number;
   orientation: Orientation;
   prompt: string;
+  preferences: string[];
   includeItemIds: string[];
   requiredItemIds: string[];
   musicIds: string[];
@@ -31,6 +32,7 @@ export const Start: Draft = {
   targetSeconds: 30,
   orientation: 'portrait',
   prompt: '',
+  preferences: [],
   includeItemIds: [],
   requiredItemIds: [],
   musicIds: [],
@@ -41,6 +43,19 @@ export const dimensionsOf = (orientation: Orientation) =>
 
 export const orientationOf = (dimensions: { width: number; height: number }): Orientation =>
   dimensions.width >= dimensions.height ? 'landscape' : 'portrait';
+
+export const dominantOrientation = (
+  sizes: readonly ({ width: number; height: number } | null)[],
+): Orientation => {
+  let portrait = 0;
+  let landscape = 0;
+  for (const size of sizes) {
+    if (!size) continue;
+    if (size.height > size.width) portrait += 1;
+    else if (size.width > size.height) landscape += 1;
+  }
+  return landscape > portrait ? 'landscape' : 'portrait';
+};
 
 export function OrderPage({
   width,

@@ -3,13 +3,14 @@ import { onProjectDeleted } from '@/functionality/project/projects';
 import {
   createMontage as apiCreate,
   listMontages as apiList,
+  listMontagePreferences as apiPreferences,
   previewMontage as apiPreview,
   retryMontage as apiRetry,
   listMontageTemplates as apiTemplates,
 } from '@/integrations/api';
 import type { MontageCreateRequest, MontagePreviewResponse } from '@/integrations/api/contract';
 import { readCache, removeCache, writeCache } from '@/integrations/files/cache';
-import type { Montage, MontageTemplate } from '@/models';
+import type { Montage, MontagePreferenceCatalog, MontageTemplate } from '@/models';
 import type { MontageId, ProjectId } from '@/types/id';
 
 export type MontagesState = {
@@ -148,6 +149,12 @@ export async function loadMontageTemplates(projectId: ProjectId): Promise<Montag
   const items = await apiTemplates(requireToken(), projectId);
   templates.set(projectId, items);
   return items;
+}
+
+export async function loadMontagePreferences(
+  projectId: ProjectId,
+): Promise<MontagePreferenceCatalog> {
+  return apiPreferences(requireToken(), projectId);
 }
 
 export function previewMontage(

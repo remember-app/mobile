@@ -131,14 +131,12 @@ export function MontageConfigCard({
   prompt,
   items,
   music,
-  director,
   onFrames,
   children,
 }: {
   prompt: string | null;
   items: Item[];
   music: MusicEntry[];
-  director?: boolean;
   onFrames?: () => void;
   children?: ReactNode;
 }) {
@@ -173,11 +171,7 @@ export function MontageConfigCard({
         <View style={styles.music}>
           <AudioLines size={18} color={color.muted} />
           <View style={styles.musicWords}>
-            {director ? (
-              <Text role="meta" tone="muted">
-                {t('montage.order.directorChoice')}
-              </Text>
-            ) : music.length === 0 ? (
+            {music.length === 0 ? (
               <Text role="meta" tone="muted">
                 {t('montage.movie.noMusic')}
               </Text>

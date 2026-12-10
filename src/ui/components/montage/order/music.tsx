@@ -2,7 +2,7 @@ import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Check, Music } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -16,39 +16,37 @@ import { songUrl } from '@/functionality';
 import { cachedUrl, keepUrl } from '@/integrations/files/media-cache';
 import type { Song } from '@/models';
 import type { SongId } from '@/types/id';
+import { Divider } from '@/ui/kit/primitives/bits';
 import { Card } from '@/ui/kit/primitives/card';
 import { Image } from '@/ui/kit/primitives/image';
 import { Text } from '@/ui/kit/primitives/text';
 import { radius, space, themed, useTheme } from '@/ui/theme';
 
-import { OrderPage, OrderScroll } from './wizard';
+import { OrderPage } from './wizard';
 
 const WAVE = [0.45, 0.75, 1, 0.7, 0.55];
 const ON_PHOTO = '#ffffff';
 
 export function MusicPage({
   songs,
-  director,
   musicIds,
-  onDirector,
   onSelect,
+  active,
   width,
   height,
   top,
   bottom,
 }: {
   songs: readonly Song[];
-  director: boolean;
   musicIds: readonly string[];
-  onDirector: (on: boolean) => void;
   onSelect: (mediaId: string) => void;
+  active: boolean;
   width: number;
   height: number;
   top: number;
   bottom: number;
 }) {
   const { t } = useTranslation();
-  const { color } = useTheme();
   const styles = useStyles();
   const [playingId, setPlayingId] = useState<SongId | null>(null);
   const player = useAudioPlayer();
@@ -73,43 +71,47 @@ export function MusicPage({
   };
 
   useEffect(() => {
+    if (!active && playingId) {
+      player.pause();
+      setPlayingId(null);
+    }
+  }, [active, player, playingId]);
+
+  useEffect(() => {
     if (playingId && status.didJustFinish) setPlayingId(null);
   }, [playingId, status.didJustFinish]);
 
   return (
     <OrderPage width={width} height={height}>
-      <OrderScroll top={top} bottom={bottom}>
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: director }}
-          onPress={() => onDirector(!director)}
-        >
-          <Card style={[styles.card, director ? { borderColor: color.accent } : null]}>
-            <View style={styles.director}>
-              <Text role="row">{t('montage.order.directorChoice')}</Text>
-              <CheckMark on={director} />
-            </View>
-          </Card>
-        </Pressable>
-        <Card style={styles.card}>
-          {songs.length === 0 ? (
+      <Card clip style={[styles.card, { marginTop: top + space.s2, marginBottom: bottom }]}>
+        {songs.length === 0 ? (
+          <View style={styles.empty}>
             <Text role="meta" tone="muted">
               {t('montage.order.noMusicChoice')}
             </Text>
-          ) : (
-            songs.map((song) => (
-              <TrackRow
-                key={song.originalId}
-                song={song}
-                on={!director && musicIds.includes(song.originalId)}
-                playing={playingId === song.id}
-                onPlay={() => void togglePlay(song)}
-                onSelect={() => onSelect(song.originalId)}
-              />
-            ))
-          )}
-        </Card>
-      </OrderScroll>
+          </View>
+        ) : (
+          <FlatList
+            inverted
+            data={songs}
+            style={styles.list}
+            keyExtractor={(song) => song.originalId}
+            showsVerticalScrollIndicator={false}
+            renderItem={({ item, index }) => (
+              <View>
+                {index === 0 ? null : <Divider hairline />}
+                <TrackRow
+                  song={item}
+                  on={musicIds.includes(item.originalId)}
+                  playing={playingId === item.id}
+                  onPlay={() => void togglePlay(item)}
+                  onSelect={() => onSelect(item.originalId)}
+                />
+              </View>
+            )}
+          />
+        )}
+      </Card>
     </OrderPage>
   );
 }
@@ -234,14 +236,17 @@ function CheckMark({ on }: { on: boolean }) {
 const useStyles = themed(() =>
   StyleSheet.create({
     card: {
-      padding: space.s4,
-      gap: space.s3,
+      flex: 1,
+      marginHorizontal: space.s5,
     },
-    director: {
-      flexDirection: 'row',
+    list: {
+      flex: 1,
+    },
+    empty: {
+      flex: 1,
       alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: space.s3,
+      justifyContent: 'center',
+      padding: space.s4,
     },
     check: {
       width: 26,
@@ -256,9 +261,9 @@ const useStyles = themed(() =>
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: space.s3,
-      paddingVertical: space.s1,
-      paddingHorizontal: space.s2,
-      borderRadius: radius.card,
+      minHeight: 60,
+      paddingVertical: space.s2,
+      paddingHorizontal: space.s4,
     },
     trackMain: {
       flex: 1,
