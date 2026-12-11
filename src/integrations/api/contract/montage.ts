@@ -4,12 +4,15 @@ export type MontageStage = 'analysis' | 'preparation' | 'directing' | 'editing';
 
 export type MontageStatus = 'queued' | 'processing' | 'done' | 'failed';
 
+export type MontageLevel = 'low' | 'medium' | 'high';
+
 export type MontageSettingsResponse = {
   targetSeconds: number;
   prompt: string | null;
   preferences: string[];
   dimensions: { width: number; height: number };
   musicIds: string[];
+  level?: MontageLevel | null;
 };
 
 export type MontagePreferenceSelectionResponse = {

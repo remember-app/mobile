@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 
+import type { MontageLevel } from '@/models';
 import { StepDots } from '@/ui/components/onboarding/steps';
 import { ActionBar } from '@/ui/kit/controls/action-bar';
 import { Button } from '@/ui/kit/controls/button';
@@ -22,6 +23,7 @@ export type Draft = {
   includeItemIds: string[];
   requiredItemIds: string[];
   musicIds: string[];
+  level: MontageLevel;
 };
 
 export const STEPS = 5;
@@ -36,6 +38,7 @@ export const Start: Draft = {
   includeItemIds: [],
   requiredItemIds: [],
   musicIds: [],
+  level: 'low',
 };
 
 export const dimensionsOf = (orientation: Orientation) =>

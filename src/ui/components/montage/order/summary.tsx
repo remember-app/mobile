@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
+import type { MontageLevel } from '@/models';
 import { duration, money } from '@/ui/format';
 import { Segment } from '@/ui/kit/controls/segment';
 import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
@@ -36,6 +37,8 @@ export function OrderSummary({
   songs,
   prompt,
   quote,
+  level,
+  onLevel,
   payer,
   onPayer,
   projectFree,
@@ -55,6 +58,8 @@ export function OrderSummary({
   songs: readonly SummarySong[];
   prompt: string | null;
   quote: number;
+  level: MontageLevel;
+  onLevel: (value: MontageLevel) => void;
   payer: 'project' | 'user';
   onPayer: (value: 'project' | 'user') => void;
   projectFree: number;
@@ -158,6 +163,16 @@ export function OrderSummary({
               </Text>
               <Text role="title">{money(quote)}</Text>
             </View>
+            <Segment<MontageLevel>
+              label={t('montage.order.level')}
+              options={[
+                { value: 'low', label: t('montage.order.levelLow') },
+                { value: 'medium', label: t('montage.order.levelMedium') },
+                { value: 'high', label: t('montage.order.levelHigh') },
+              ]}
+              value={level}
+              onChange={onLevel}
+            />
             <Segment<'project' | 'user'>
               label={t('montage.order.payer')}
               hideLabel

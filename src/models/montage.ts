@@ -9,6 +9,8 @@ export type MontageStage = (typeof MONTAGE_STAGES)[number];
 
 export type MontageStatus = 'queued' | 'processing' | 'done' | 'failed';
 
+export type MontageLevel = 'low' | 'medium' | 'high';
+
 export type MontageSettings = {
   targetSeconds: number;
   prompt: string | null;

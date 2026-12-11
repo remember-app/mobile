@@ -209,6 +209,7 @@ export default function NewMontageScreen() {
           musicIds: draft.musicIds,
           includeItemIds: draft.includeItemIds,
           requiredItemIds: draft.requiredItemIds,
+          level: draft.level,
         },
       }).then(
         (answer) => {
@@ -225,6 +226,7 @@ export default function NewMontageScreen() {
     };
   }, [
     draft.includeItemIds,
+    draft.level,
     draft.musicIds,
     draft.orientation,
     draft.preferences,
@@ -364,6 +366,7 @@ export default function NewMontageScreen() {
           musicIds: draft.musicIds,
           includeItemIds: draft.includeItemIds,
           requiredItemIds: draft.requiredItemIds,
+          level: draft.level,
         },
       });
       await refreshSession().catch(() => undefined);
@@ -499,6 +502,8 @@ export default function NewMontageScreen() {
                   }))}
                   prompt={prompt}
                   quote={quote}
+                  level={draft.level}
+                  onLevel={(level) => change({ level })}
                   payer={payFrom}
                   onPayer={setPayer}
                   projectFree={projectFree}
