@@ -151,58 +151,50 @@ export function OrderSummary({
       <PromptCard prompt={prompt} />
 
       <Card style={styles.cost}>
-        {loading ? (
-          <View style={styles.centre}>
-            <CircularSpinner size={24} />
+        <View style={styles.costHead}>
+          <View style={[styles.sign, { backgroundColor: color.raise }]}>
+            <Coins size={18} color={color.paper} />
           </View>
-        ) : failed ? (
+          <Text role="row" style={styles.costWords}>
+            {t('montage.order.tokens')}
+          </Text>
+          {loading ? <CircularSpinner size={24} /> : <Text role="title">{money(quote)}</Text>}
+        </View>
+        <Segment<MontageLevel>
+          label={t('montage.order.level')}
+          options={levelOptions}
+          value={level}
+          onChange={onLevel}
+        />
+        <Segment<'project' | 'user'>
+          label={t('montage.order.payer')}
+          hideLabel
+          options={[
+            {
+              value: 'project',
+              label: t('montage.order.fromProject'),
+              icon: Users,
+            },
+            { value: 'user', label: t('montage.order.fromMe'), icon: Coins },
+          ]}
+          value={payer}
+          onChange={onPayer}
+        />
+        {failed ? (
           <Text role="body" tone="danger">
             {t('montage.order.error')}
           </Text>
-        ) : problems.length > 0 ? (
-          problems.map((problem) => (
-            <Text key={problem} role="meta" tone="danger">
-              {problem}
-            </Text>
-          ))
-        ) : (
-          <>
-            <View style={styles.costHead}>
-              <View style={[styles.sign, { backgroundColor: color.raise }]}>
-                <Coins size={18} color={color.paper} />
-              </View>
-              <Text role="row" style={styles.costWords}>
-                {t('montage.order.tokens')}
-              </Text>
-              <Text role="title">{money(quote)}</Text>
-            </View>
-            <Segment<MontageLevel>
-              label={t('montage.order.level')}
-              options={levelOptions}
-              value={level}
-              onChange={onLevel}
-            />
-            <Segment<'project' | 'user'>
-              label={t('montage.order.payer')}
-              hideLabel
-              options={[
-                {
-                  value: 'project',
-                  label: t('montage.order.fromProject'),
-                  icon: Users,
-                },
-                { value: 'user', label: t('montage.order.fromMe'), icon: Coins },
-              ]}
-              value={payer}
-              onChange={onPayer}
-            />
-            {!funded && quote > 0 ? (
-              <Text role="meta" tone="danger">
-                {t('montage.order.tokensShort', { left: money(free) })}
-              </Text>
-            ) : null}
-          </>
-        )}
+        ) : null}
+        {problems.map((problem) => (
+          <Text key={problem} role="meta" tone="danger">
+            {problem}
+          </Text>
+        ))}
+        {!funded && quote > 0 ? (
+          <Text role="meta" tone="danger">
+            {t('montage.order.tokensShort', { left: money(free) })}
+          </Text>
+        ) : null}
       </Card>
     </>
   );
@@ -269,11 +261,6 @@ const useStyles = themed(({ color }) =>
     },
     costWords: {
       flex: 1,
-    },
-    centre: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingVertical: space.s3,
     },
   }),
 );
