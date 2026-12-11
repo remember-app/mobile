@@ -39,6 +39,7 @@ export function OrderSummary({
   quote,
   level,
   onLevel,
+  levelMaxShots,
   payer,
   onPayer,
   projectFree,
@@ -60,6 +61,7 @@ export function OrderSummary({
   quote: number;
   level: MontageLevel;
   onLevel: (value: MontageLevel) => void;
+  levelMaxShots: Record<MontageLevel, number> | null;
   payer: 'project' | 'user';
   onPayer: (value: 'project' | 'user') => void;
   projectFree: number;
@@ -73,6 +75,17 @@ export function OrderSummary({
   const { color } = useTheme();
   const styles = useStyles();
   const free = payer === 'project' ? projectFree : userFree;
+  const levelOptions = (
+    [
+      ['low', 'montage.order.levelLow'],
+      ['medium', 'montage.order.levelMedium'],
+      ['high', 'montage.order.levelHigh'],
+    ] as const
+  ).map(([value, key]) => ({
+    value,
+    label: t(key),
+    disabled: levelMaxShots !== null && levelMaxShots[value] < shotsCount,
+  }));
 
   return (
     <>
@@ -165,11 +178,7 @@ export function OrderSummary({
             </View>
             <Segment<MontageLevel>
               label={t('montage.order.level')}
-              options={[
-                { value: 'low', label: t('montage.order.levelLow') },
-                { value: 'medium', label: t('montage.order.levelMedium') },
-                { value: 'high', label: t('montage.order.levelHigh') },
-              ]}
+              options={levelOptions}
               value={level}
               onChange={onLevel}
             />

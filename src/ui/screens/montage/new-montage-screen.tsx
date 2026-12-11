@@ -33,6 +33,7 @@ import { isApiError } from '@/integrations/api';
 import {
   itemDate,
   itemThumb,
+  type MontageLevel,
   type MontagePreferenceCatalog,
   type MontageTemplate,
   songPool,
@@ -110,7 +111,7 @@ export default function NewMontageScreen() {
     problems: string[];
     quote: number;
     maxSeconds: number;
-    maxShots: number;
+    levelMaxShots: Record<MontageLevel, number>;
   } | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -285,7 +286,7 @@ export default function NewMontageScreen() {
   const projectFree = project ? project.consumables.money.available : 0;
   const userFree = account ? account.consumables.money.available : 0;
   const quote = preview?.quote ?? 0;
-  const maxShots = preview?.maxShots ?? 0;
+  const maxShots = preview?.levelMaxShots[draft.level] ?? 0;
   const tooManyShots = maxShots > 0 && draft.includeItemIds.length > maxShots;
   const levelProblem = tooManyShots
     ? t('montage.order.levelTooMany', {
@@ -518,6 +519,7 @@ export default function NewMontageScreen() {
                   quote={quote}
                   level={draft.level}
                   onLevel={(level) => change({ level })}
+                  levelMaxShots={preview?.levelMaxShots ?? null}
                   payer={payFrom}
                   onPayer={setPayer}
                   projectFree={projectFree}
