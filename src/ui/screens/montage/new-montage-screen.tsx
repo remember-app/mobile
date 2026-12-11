@@ -126,6 +126,7 @@ export default function NewMontageScreen() {
   const chrome = useSharedValue(0);
   const filterAnim = useSharedValue(0);
   const savedDescription = useRef('');
+  const levelTouched = useRef(false);
   const pager = useRef<ScrollViewInstance>(null);
 
   const change = (patch: Partial<Draft> | ((was: Draft) => Partial<Draft>)) =>
@@ -238,6 +239,16 @@ export default function NewMontageScreen() {
     projectId,
     prompt,
   ]);
+
+  useEffect(() => {
+    const limits = preview?.levelMaxShots;
+    if (!limits) return;
+    const count = draft.includeItemIds.length;
+    const fits = (value: MontageLevel) => count <= limits[value];
+    if (levelTouched.current && fits(draft.level)) return;
+    const next = (['low', 'medium', 'high'] as const).find(fits) ?? 'high';
+    if (next !== draft.level) setDraft((was) => ({ ...was, level: next }));
+  }, [draft.includeItemIds.length, draft.level, preview?.levelMaxShots]);
 
   const songs = useMemo(
     () => songPool(projectSongs.items, library.items),
@@ -518,7 +529,11 @@ export default function NewMontageScreen() {
                   prompt={prompt}
                   quote={quote}
                   level={draft.level}
-                  onLevel={(level) => change({ level })}
+                  onLevel={(level) => {
+                    if (level === draft.level) return;
+                    levelTouched.current = true;
+                    change({ level });
+                  }}
                   levelMaxShots={preview?.levelMaxShots ?? null}
                   payer={payFrom}
                   onPayer={setPayer}
