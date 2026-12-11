@@ -110,6 +110,7 @@ export default function NewMontageScreen() {
     problems: string[];
     quote: number;
     maxSeconds: number;
+    maxShots: number;
   } | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -284,10 +285,23 @@ export default function NewMontageScreen() {
   const projectFree = project ? project.consumables.money.available : 0;
   const userFree = account ? account.consumables.money.available : 0;
   const quote = preview?.quote ?? 0;
+  const maxShots = preview?.maxShots ?? 0;
+  const tooManyShots = maxShots > 0 && draft.includeItemIds.length > maxShots;
+  const levelProblem = tooManyShots
+    ? t('montage.order.levelTooMany', {
+        count: draft.includeItemIds.length,
+        max: maxShots,
+      })
+    : null;
   const payFrom: 'project' | 'user' = payer ?? (projectFree >= quote ? 'project' : 'user');
   const funded = (payFrom === 'project' ? projectFree : userFree) >= quote;
   const blocked =
-    preview === null || preview.problems.length > 0 || !funded || busy || photos.length === 0;
+    preview === null ||
+    preview.problems.length > 0 ||
+    tooManyShots ||
+    !funded ||
+    busy ||
+    photos.length === 0;
 
   const go = (next: number) => {
     saveDescription();
@@ -510,7 +524,11 @@ export default function NewMontageScreen() {
                   userFree={userFree}
                   loading={preview === null && !previewFailed}
                   failed={preview === null && previewFailed}
-                  problems={preview?.problems ?? []}
+                  problems={
+                    levelProblem
+                      ? [...(preview?.problems ?? []), levelProblem]
+                      : (preview?.problems ?? [])
+                  }
                   funded={funded}
                 />
                 {error ? (

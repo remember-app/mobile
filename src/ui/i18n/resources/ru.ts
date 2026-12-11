@@ -391,6 +391,7 @@ export const ru: typeof en = {
       levelLow: 'Низкий',
       levelMedium: 'Средний',
       levelHigh: 'Высокий',
+      levelTooMany: 'Для выбранного уровня слишком много файлов: {{count}}, максимум {{max}}',
       payer: 'Списать',
       fromProject: 'Из воспоминания',
       fromMe: 'Мой баланс',

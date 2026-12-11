@@ -388,6 +388,7 @@ export const en = {
       levelLow: 'Low',
       levelMedium: 'Medium',
       levelHigh: 'High',
+      levelTooMany: 'Too many files for this level: {{count}}, maximum {{max}}',
       payer: 'Charge',
       fromProject: 'From the memory',
       fromMe: 'My balance',
