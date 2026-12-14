@@ -1,16 +1,9 @@
-// Тестовый контур — отдельное приложение: свой bundle id и иконка с бейджем «T».
-// Без этого TestFlight-сборка теста ставилась бы поверх продовой.
+// Тестовый контур отличается только иконкой с бейджем «T»: bundle id общий
+// с продом, потому что в TestFlight оба контура — одно приложение ASC.
+// Отдельный id потребовал бы отдельной записи приложения в App Store Connect.
 const TEST_ICON = './assets/logo/logo-1024-icon-test.png';
-const TEST_BUNDLE = 'com.noxlabs.remember.test';
 
-module.exports = ({ config }) => {
-  const test = process.env.EAS_BUILD_PROFILE === 'testflight';
-  return {
-    ...config,
-    icon: test ? TEST_ICON : config.icon,
-    ios: {
-      ...config.ios,
-      bundleIdentifier: test ? TEST_BUNDLE : config.ios.bundleIdentifier,
-    },
-  };
-};
+module.exports = ({ config }) => ({
+  ...config,
+  icon: process.env.EAS_BUILD_PROFILE === 'testflight' ? TEST_ICON : config.icon,
+});
