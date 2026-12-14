@@ -25,16 +25,17 @@ export function size(bytes: number): string {
   return `${parts.value} ${parts.unit}`;
 }
 
-const moneyDigits = (dollars: number): number => (Math.abs(dollars) < 0.01 ? 4 : 2);
+const moneyDigits = (amount: number): number => (Math.abs(amount) < 0.01 ? 4 : 2);
 
+// Внутри баланс считается в нано-долларах, но наружу отдаётся токенами:
+// это внутренний лимит, который выдаётся бесплатно, а не деньги.
 export function money(nanos: number): string {
-  const dollars = nanos / 1_000_000_000;
-  return new Intl.NumberFormat(locale(), {
-    style: 'currency',
-    currency: 'USD',
+  const amount = nanos / 1_000_000_000;
+  const value = new Intl.NumberFormat(locale(), {
     minimumFractionDigits: 0,
-    maximumFractionDigits: moneyDigits(dollars),
-  }).format(dollars);
+    maximumFractionDigits: moneyDigits(amount),
+  }).format(amount);
+  return `${value} ${i18n.t('unit.tokens', { count: amount })}`;
 }
 
 export function moneyNumber(nanos: number): string {
