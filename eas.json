@@ -16,7 +16,8 @@
       "channel": "testflight",
       "environment": "preview",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://test-api.remember-app.fun"
+        "EXPO_PUBLIC_API_URL": "https://test-api.remember-app.fun",
+        "APP_CONTOUR": "test"
       }
     },
     "production": {
