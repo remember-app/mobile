@@ -105,19 +105,23 @@ export function AdvancedSheet({
           {picked.length > 0 ? (
             <>
               <View style={styles.chips}>
-                {picked.map((preference) => (
-                  <Pressable
-                    key={preference.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={preference.about[language].name}
-                    onPress={() => remove(preference)}
-                    style={styles.chip}
-                  >
-                    <Text role="controlSm" numberOfLines={1}>
-                      {preference.about[language].name}
-                    </Text>
-                  </Pressable>
-                ))}
+                {picked.map((preference) => {
+                  const group = groups.find((one) => one.id === preference.groupId);
+                  const label = group?.about[language].name ?? preference.about[language].name;
+                  return (
+                    <Pressable
+                      key={preference.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={label}
+                      onPress={() => remove(preference)}
+                      style={styles.chip}
+                    >
+                      <Text role="controlSm" numberOfLines={1}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
               <Divider hairline />
             </>
