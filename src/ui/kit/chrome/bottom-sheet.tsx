@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { Keyboard, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardController, useAnimatedKeyboard } from 'react-native-keyboard-controller';
 import Animated, {
   Easing,
-  useAnimatedKeyboard,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -38,7 +38,7 @@ export function BottomSheet({ visible, onClose, size = 'auto', children }: Props
       progress.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
       return;
     }
-    Keyboard.dismiss();
+    void KeyboardController.dismiss();
     progress.value = withTiming(0, { duration: 200, easing: Easing.in(Easing.cubic) }, (done) => {
       if (done) scheduleOnRN(setMounted, false);
     });

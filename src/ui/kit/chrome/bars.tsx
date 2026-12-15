@@ -10,7 +10,6 @@ import {
 } from 'react';
 import {
   Keyboard,
-  KeyboardAvoidingView,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -23,6 +22,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { height, radius, space, themed, type } from '@/ui/theme';
 import { AreaRoom, areaSight, focusedField } from '../controls/field';

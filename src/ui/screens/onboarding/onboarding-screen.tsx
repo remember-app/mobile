@@ -5,13 +5,13 @@ import { Mail } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { KeyboardController, useAnimatedKeyboard } from 'react-native-keyboard-controller';
 import Animated, {
   Easing,
   Extrapolation,
   FadeIn,
   FadeOut,
   interpolate,
-  useAnimatedKeyboard,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -128,7 +128,7 @@ export default function OnboardingScreen() {
 
   useEffect(() => {
     if (stepIndex !== 2) {
-      Keyboard.dismiss();
+      void KeyboardController.dismiss();
       return;
     }
     if (phase === 'email' || phase === 'username') input.current?.focus();
@@ -295,7 +295,7 @@ export default function OnboardingScreen() {
   const blurInput = useCallback(() => {
     if (phase === 'email' || phase === 'username') input.current?.blur();
     if (phase === 'invite' || phase === 'code') codeInput.current?.blur();
-    Keyboard.dismiss();
+    void KeyboardController.dismiss();
     setStepIndex(1);
   }, [phase]);
 
@@ -305,7 +305,7 @@ export default function OnboardingScreen() {
       return;
     }
     if (stepIndex === 2) {
-      Keyboard.dismiss();
+      void KeyboardController.dismiss();
       return;
     }
     stepDuration.current = STEP_MS;
