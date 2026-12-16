@@ -36,6 +36,8 @@ type Props = {
   source: ImageSource | string | null;
   upload?: TileUpload;
   selected?: boolean;
+  /** Первый кадр группы повторов: именно он останется. */
+  kept?: boolean;
   required?: boolean;
   onRequire?: () => void;
   emptyMark?: boolean;
@@ -55,6 +57,7 @@ export function PhotoTile({
   source,
   upload,
   selected,
+  kept,
   required,
   onRequire,
   emptyMark = true,
@@ -124,6 +127,13 @@ export function PhotoTile({
         >
           {chosen ? <Check size={14} color={theme.color.onFill} strokeWidth={3} /> : null}
         </Pressable>
+      ) : null}
+      {loaded && kept ? (
+        <View style={styles.original} pointerEvents="none">
+          <Text role="metaSm" tone="onFill">
+            {t('project.original')}
+          </Text>
+        </View>
       ) : null}
       {loaded && chosen && onRequire ? (
         <Pressable
@@ -254,6 +264,17 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  original: {
+    position: 'absolute',
+    top: 6,
+    left: 6,
+    height: 18,
+    paddingHorizontal: 6,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
   },

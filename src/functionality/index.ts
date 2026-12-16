@@ -88,7 +88,7 @@ export {
   saveItemToPhone,
   shareItem,
 } from './media/cache';
-export { nearDuplicateExtras } from './media/duplicates';
+export { nearDuplicates } from './media/duplicates';
 export {
   clearGalleries,
   downloadItems,

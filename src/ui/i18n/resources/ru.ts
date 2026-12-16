@@ -167,6 +167,7 @@ export const ru: typeof en = {
     uploadedOf: 'Загружено {{done}} из {{total}}',
     duplicatesQuestion: 'Дубликаты: {{count}}. Загрузить или пропустить?',
     duplicateThreshold: 'Похожесть',
+    original: 'оригинал',
     keepDuplicates: 'Загрузить',
     hideDuplicates: 'Пропустить',
     cancelUploads: 'Отменить загрузки',

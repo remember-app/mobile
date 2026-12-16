@@ -19,7 +19,7 @@ import {
   loadProjects,
   localPlaybackOf,
   localPreviewOf,
-  nearDuplicateExtras,
+  nearDuplicates,
   onUploaded,
   progressOf,
   refreshGalleryAll,
@@ -101,6 +101,8 @@ export default function ProjectScreen() {
   const [selecting, setSelecting] = useState(false);
   const [duplicatesOn, setDuplicatesOn] = useState(false);
   const [duplicateThreshold, setDuplicateThreshold] = useState(10);
+  // Первые кадры групп: их подбор оставляет, о чём и сообщает метка на плитке.
+  const [duplicateKeeps, setDuplicateKeeps] = useState<Set<ProjectItemId>>(new Set());
   // Все кадры воспоминания, а не только загруженная страница: подбор идёт по ним.
   const duplicatePool = useRef<Item[]>([]);
   const thresholdRef = useRef(duplicateThreshold);
@@ -113,6 +115,7 @@ export default function ProjectScreen() {
     if (!duplicatesOnRef.current) return;
     setDuplicatesOn(false);
     duplicatePool.current = [];
+    setDuplicateKeeps(new Set());
     if (filters.kinds.length === 1 && filters.kinds[0] === 'photo') {
       setFilters({ ...filters, kinds: savedKinds.current });
     }
@@ -171,6 +174,7 @@ export default function ProjectScreen() {
         source: tile.source ?? local ?? null,
         preview: tile.preview ?? local ?? null,
         selected: selecting ? selection.has(item.id) : undefined,
+        kept: duplicatesOn && duplicateKeeps.has(item.id),
         author:
           filters.uploaderIds.length > 0
             ? displayName(item.uploader?.name, item.uploader?.username) || null
@@ -244,7 +248,18 @@ export default function ProjectScreen() {
     return entries
       .sort((left, right) => (filters.sort === 'new' ? right.at - left.at : left.at - right.at))
       .map((entry) => entry.photo);
-  }, [filters, gallery.items, media, visibleItems, labels.labels, pending, selecting, selection]);
+  }, [
+    duplicateKeeps,
+    duplicatesOn,
+    filters,
+    gallery.items,
+    media,
+    visibleItems,
+    labels.labels,
+    pending,
+    selecting,
+    selection,
+  ]);
 
   const viewerPhotos = useMemo<Photo[]>(
     () =>
@@ -362,13 +377,17 @@ export default function ProjectScreen() {
     }
     if (!duplicatesOnRef.current) return;
     duplicatePool.current = items.filter((item) => item.kind === 'photo');
-    selection.replace(nearDuplicateExtras(duplicatePool.current, thresholdRef.current));
+    const grouped = nearDuplicates(duplicatePool.current, thresholdRef.current);
+    selection.replace(grouped.extras);
+    setDuplicateKeeps(grouped.keeps);
   };
   const changeDuplicateThreshold = (value: number) => {
     setDuplicateThreshold(value);
     thresholdRef.current = value;
     // Пока полный список не пришёл, бегунок просто запоминает положение.
-    selection.replace(nearDuplicateExtras(duplicatePool.current, value));
+    const grouped = nearDuplicates(duplicatePool.current, value);
+    selection.replace(grouped.extras);
+    setDuplicateKeeps(grouped.keeps);
   };
   const toggleAll = () => {
     stopDuplicates();
