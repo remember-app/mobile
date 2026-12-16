@@ -264,6 +264,7 @@ export {
   clearUploads,
   type DuplicateSkip,
   dismissDuplicate,
+  dismissSuspected,
   enqueueUploads,
   fillUpload,
   localPlaybackOf,
@@ -276,10 +277,13 @@ export {
   removeUpload,
   reserveUploads,
   retryUpload,
+  type SuspectedDuplicate,
   settleUploadSession,
   subscribeUploads,
+  suspectUpload,
   type UploadsState,
   uploadSessionOf,
+  uploadSuspected,
   uploadsState,
 } from './upload/queue';
 export { uploadFileOnce } from './upload/single';

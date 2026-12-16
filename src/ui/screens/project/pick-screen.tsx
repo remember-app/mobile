@@ -11,6 +11,7 @@ import {
   type DeviceCollection,
   deviceMediaAllowed,
   fillUpload,
+  galleryState,
   loadDeviceAssets,
   loadProjects,
   removeUpload,
@@ -18,7 +19,9 @@ import {
   resolveDeviceAsset,
   setContribution,
   settleUploadSession,
+  suspectUpload,
 } from '@/functionality';
+import type { Item } from '@/models';
 import type { ProjectId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { GallerySkeleton } from '@/ui/components/feedback/skeletons';
@@ -43,9 +46,12 @@ const PAGE = 60;
 type Resolved = {
   localId: string;
   uri: string;
+  previewUri: string;
   fileName: string;
   kind: DeviceAsset['kind'];
   sizeBytes: number;
+  width: number;
+  height: number;
   capturedAt: string | null;
   durationSeconds: number | null;
 };
@@ -330,6 +336,30 @@ export default function PickScreen() {
     );
     goBack(router);
     const filled = new Set<string>();
+    // Уже загруженные кадры, сгруппированные по размеру файла: дешёвая проверка на дубль.
+    const known = new Map<number, Item[]>();
+    if (galleryState(projectId).status === 'ready') {
+      for (const item of galleryState(projectId).items) {
+        const list = known.get(item.media.bytes);
+        if (list) list.push(item);
+        else known.set(item.media.bytes, [item]);
+      }
+    }
+    const looksSame = (items: Item[], entry: Resolved): boolean =>
+      items.some((item) => {
+        if (item.kind !== entry.kind) return false;
+        const dims = item.media.meta.dimensions;
+        if (!dims || entry.width <= 0 || entry.height <= 0) return false;
+        const direct = dims.width === entry.width && dims.height === entry.height;
+        const rotated = dims.width === entry.height && dims.height === entry.width;
+        if (!direct && !rotated) return false;
+        if (entry.kind === 'video') {
+          const duration = item.media.meta.duration;
+          if (duration === null || entry.durationSeconds === null) return false;
+          if (Math.abs(duration - entry.durationSeconds) > 1.5) return false;
+        }
+        return true;
+      });
     try {
       // Сведения о всём наборе читаем параллельно; после этого плитки готовы к отправке.
       const entries: (Resolved | null)[] = new Array(chosen.length).fill(null);
@@ -346,9 +376,12 @@ export default function PickScreen() {
             entries[at] = {
               localId: slot.localId,
               uri: local.uri,
+              previewUri: local.previewUri,
               fileName: local.fileName,
               kind: local.kind,
               sizeBytes: local.sizeBytes,
+              width: asset.width,
+              height: asset.height,
               capturedAt: local.capturedAt,
               durationSeconds: local.durationSeconds,
             };
@@ -370,6 +403,25 @@ export default function PickScreen() {
       for (let at = 0; at < entries.length; at += 1) {
         const entry = entries[at];
         if (!entry) continue;
+        // Тот же размер, пропорции и длительность — скорее всего, кадр уже здесь.
+        const candidates = known.get(entry.sizeBytes);
+        if (candidates && looksSame(candidates, entry)) {
+          suspectUpload(entry.localId, {
+            projectId,
+            fileName: entry.fileName,
+            kind: entry.kind,
+            file: {
+              uri: entry.uri,
+              previewUri: entry.previewUri,
+              fileName: entry.fileName,
+              kind: entry.kind,
+              sizeBytes: entry.sizeBytes,
+              capturedAt: entry.capturedAt,
+              durationSeconds: entry.durationSeconds,
+            },
+          });
+          continue;
+        }
         if (budget !== null && entry.sizeBytes > budget) {
           let missing = entry.sizeBytes - budget;
           for (let rest = at + 1; rest < entries.length; rest += 1) {

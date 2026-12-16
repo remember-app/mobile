@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   acceptDuplicate,
   dismissDuplicate,
+  dismissSuspected,
   downloadItems,
   loadGallery,
   loadItem,
@@ -32,6 +33,7 @@ import {
   shareItem,
   shareText,
   uploadSessionOf,
+  uploadSuspected,
 } from '@/functionality';
 import { canCreateMontage, displayName, itemDate } from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
@@ -123,6 +125,10 @@ export default function ProjectScreen() {
   const duplicates = useMemo(
     () => uploads.duplicates.filter((entry) => entry.projectId === projectId),
     [uploads.duplicates, projectId],
+  );
+  const suspected = useMemo(
+    () => uploads.suspected.filter((entry) => entry.projectId === projectId),
+    [uploads.suspected, projectId],
   );
   // Сервер убирает кадр-дубль из воспоминания: перечитываем галерею, чтобы он исчез.
   useEffect(() => {
@@ -442,10 +448,12 @@ export default function ProjectScreen() {
                   }
                 />
               </BlurBar>
-              {duplicates.length > 0 ? (
+              {duplicates.length + suspected.length > 0 ? (
                 <NoticeBanner
                   top={top}
-                  text={t('project.duplicatesSkipped', { count: duplicates.length })}
+                  text={t('project.duplicatesSkipped', {
+                    count: duplicates.length + suspected.length,
+                  })}
                   actions={[
                     {
                       label: t('project.keepDuplicates'),
@@ -456,12 +464,14 @@ export default function ProjectScreen() {
                             if (itemId) await loadItem(projectId, itemId);
                           }
                         })();
+                        for (const entry of [...suspected]) uploadSuspected(entry.id);
                       },
                     },
                     {
                       label: t('project.hideDuplicates'),
                       onPress: () => {
                         for (const skip of duplicates) dismissDuplicate(skip.uploadId);
+                        for (const entry of suspected) dismissSuspected(entry.id);
                       },
                     },
                   ]}

@@ -47,6 +47,16 @@ export type DuplicateSkip = {
   at: number;
 };
 
+/** Файл, который ещё до отправки похож на уже лежащий в воспоминании кадр. */
+export type SuspectedDuplicate = {
+  id: string;
+  projectId: ProjectId;
+  fileName: string;
+  kind: MediaKind;
+  file: FilledUpload;
+  at: number;
+};
+
 const DUPLICATE_POLL_MS = 3000;
 const DUPLICATE_WAIT_MS = 120_000;
 const RECENT_LIMIT = 100;
@@ -113,9 +123,10 @@ export type UploadsState = {
   items: QueuedUpload[];
   sending: boolean;
   duplicates: DuplicateSkip[];
+  suspected: SuspectedDuplicate[];
 };
 
-let state: UploadsState = { items: [], sending: false, duplicates: [] };
+let state: UploadsState = { items: [], sending: false, duplicates: [], suspected: [] };
 const listeners = new Set<() => void>();
 const completed = new Set<
   (upload: UploadComplete, projectId: ProjectId | null, localId: string) => void | Promise<void>
@@ -186,7 +197,7 @@ export function clearUploads(): void {
   recent = [];
   if (pollTimer !== null) clearTimeout(pollTimer);
   pollTimer = null;
-  emit({ items: [], sending: false, duplicates: [] });
+  emit({ items: [], sending: false, duplicates: [], suspected: [] });
 }
 
 export function enqueueUploads(
@@ -261,6 +272,7 @@ export function reserveUploads(projectId: ProjectId, files: ReservedUpload[]): Q
 
 export type FilledUpload = {
   uri: string;
+  previewUri?: string | null;
   fileName: string;
   kind: MediaKind;
   sizeBytes: number;
@@ -369,6 +381,39 @@ export function dismissDuplicate(uploadId: UploadId): void {
   });
 }
 
+/** Откладывает файл, который ещё до отправки похож на уже лежащий в воспоминании кадр. */
+export function suspectUpload(localId: string, entry: Omit<SuspectedDuplicate, 'id' | 'at'>): void {
+  const reserved = state.items.some(
+    (item) => item.localId === localId && item.status === 'checking',
+  );
+  if (!reserved) return;
+  const suspected: SuspectedDuplicate = {
+    ...entry,
+    id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    at: Date.now(),
+  };
+  emit({ ...state, suspected: [...state.suspected, suspected] });
+}
+
+/** Отправляет отложенный файл: окончательно решает сервер. */
+export function uploadSuspected(id: string): void {
+  const entry = state.suspected.find((candidate) => candidate.id === id);
+  if (!entry) return;
+  emit({
+    ...state,
+    suspected: state.suspected.filter((candidate) => candidate.id !== id),
+  });
+  beginUploadSession(entry.projectId, 1);
+  enqueueUploads([{ projectId: entry.projectId, ...entry.file }]);
+}
+
+export function dismissSuspected(id: string): void {
+  emit({
+    ...state,
+    suspected: state.suspected.filter((candidate) => candidate.id !== id),
+  });
+}
+
 export function retryUpload(localId: string): void {
   const item = state.items.find((candidate) => candidate.localId === localId);
   const token = currentToken();
@@ -424,6 +469,7 @@ export async function removeProjectUploads(projectId: ProjectId): Promise<void> 
     ...state,
     items: state.items.filter((item) => item.projectId !== projectId),
     duplicates: state.duplicates.filter((entry) => entry.projectId !== projectId),
+    suspected: state.suspected.filter((entry) => entry.projectId !== projectId),
   });
   await Promise.all(
     targets.map((item) =>

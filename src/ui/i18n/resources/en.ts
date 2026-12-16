@@ -165,7 +165,7 @@ export const en = {
     uploadsFailed: 'Failed to upload: {{count}}',
     uploadedOf: 'Uploaded {{done}} of {{total}}',
     duplicatesSkipped: 'Duplicates skipped: {{count}}',
-    keepDuplicates: 'Return',
+    keepDuplicates: 'Upload',
     hideDuplicates: 'Hide',
     cancelUploads: 'Cancel uploads',
     retryUploads: 'Retry all',
