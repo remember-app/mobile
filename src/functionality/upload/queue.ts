@@ -1,4 +1,3 @@
-import { File } from 'expo-file-system';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 
 import { currentToken, onSignOut } from '@/functionality/auth/session';
@@ -56,6 +55,8 @@ export function settleUploadSession(projectId: ProjectId): void {
 type UploadFile = {
   projectId: ProjectId | null;
   uri: string;
+  /** Адрес системного предпросмотра: плитка не должна читать полный файл. */
+  previewUri?: string | null;
   fileName: string;
   kind: MediaKind;
 };
@@ -77,7 +78,7 @@ export type QueuedUpload = {
   uploadId: UploadId | null;
   partBytes: number | null;
   parts: Record<number, string>;
-  staged: boolean;
+  prepared: boolean;
   status: 'waiting' | 'sending' | 'failed';
   error: string | null;
 };
@@ -98,42 +99,20 @@ const localPlaybacks = new Map<string, string>();
 export const localPreviewOf = (itemId: string): string | undefined => localPreviews.get(itemId);
 export const localPlaybackOf = (itemId: string): string | undefined => localPlaybacks.get(itemId);
 
-function stagedName(localId: string, fileName: string): string {
-  const ext = fileName.split('.').at(-1)?.toLowerCase() ?? '';
-  return `${localId}.${/^[a-z0-9]{1,8}$/.test(ext) ? ext : 'bin'}`;
-}
-
-async function stage(file: UploadFile, localId: string) {
-  try {
-    const uri = await cacheLocalFile(file.uri, stagedName(localId, file.fileName), file.projectId);
-    let posterUri: string | null = null;
-    // Кадр в галерее — системный предпросмотр, а не полная копия: она нужна только для отправки.
-    if (file.kind === 'photo') posterUri = file.uri;
-    if (file.kind === 'video') {
+/** Готовит кадр для плитки: фото показывает системный предпросмотр, видео — снятый кадр. */
+async function prepareFile(item: QueuedUpload): Promise<QueuedUpload> {
+  if (item.prepared) return item;
+  return copy(async () => {
+    let posterUri = item.posterUri;
+    if (item.kind === 'video') {
       try {
-        const shot = await VideoThumbnails.getThumbnailAsync(uri, { time: 200, quality: 0.7 });
-        posterUri = await cacheLocalFile(shot.uri, `${localId}.jpg`, file.projectId);
+        const shot = await VideoThumbnails.getThumbnailAsync(item.uri, { time: 200, quality: 0.7 });
+        posterUri = await cacheLocalFile(shot.uri, `${item.localId}.jpg`, item.projectId);
       } catch (error) {
         console.warn('video thumbnail was not created:', error);
       }
     }
-    return { uri, posterUri };
-  } catch (error) {
-    console.warn('upload file could not be cached:', error);
-    return { uri: file.uri, posterUri: null };
-  }
-}
-
-/** Копирует файл к себе — но уже в момент отправки, а не до того, как очередь показалась экрану. */
-async function prepareFile(item: QueuedUpload): Promise<QueuedUpload> {
-  if (item.staged) return item;
-  return copy(async () => {
-    const staged = await stage(item, item.localId);
-    const patch: Partial<QueuedUpload> = {
-      uri: staged.uri,
-      posterUri: staged.posterUri ?? item.posterUri,
-      staged: true,
-    };
+    const patch: Partial<QueuedUpload> = { posterUri, prepared: true };
     update(item.localId, patch);
     return { ...item, ...patch };
   });
@@ -194,7 +173,7 @@ export function enqueueUploads(
       localId,
       projectId: file.projectId,
       uri: file.uri,
-      posterUri: file.kind === 'photo' ? file.uri : null,
+      posterUri: file.kind === 'photo' ? (file.previewUri ?? file.uri) : null,
       fileName: file.fileName,
       kind: file.kind,
       sizeBytes: file.sizeBytes,
@@ -205,7 +184,7 @@ export function enqueueUploads(
       uploadId: null,
       partBytes: null,
       parts: {},
-      staged: false,
+      prepared: false,
       status: 'waiting',
       error: null,
     };
@@ -426,14 +405,7 @@ async function finish(item: QueuedUpload, done: UploadComplete): Promise<void> {
     if (item.kind === 'video') {
       localPlaybacks.set(done.itemId, item.uri);
     }
-    // Полная копия кадра больше не нужна: галерея показывает предпросмотр, а сервер — производные.
-    if (item.kind === 'photo' && item.staged) {
-      try {
-        new File(item.uri).delete();
-      } catch (error) {
-        console.warn('uploaded photo copy could not be removed:', error);
-      }
-    }
+    // Полная копия не нужна: плитка показывает предпросмотр, а играет видео из файла медиатеки.
   }
   await Promise.allSettled(
     [...completed].map((listener) => listener(done, item.projectId, item.localId)),

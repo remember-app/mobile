@@ -16,6 +16,8 @@ export type DeviceAsset = {
 
 export type LocalMedia = {
   uri: string;
+  /** Адрес быстрого системного предпросмотра, отдельно от полного файла. */
+  previewUri: string;
   fileName: string;
   kind: DeviceAssetKind;
   sizeBytes: number;
@@ -105,6 +107,7 @@ export async function resolveDeviceAsset(id: string): Promise<LocalMedia> {
   const captured = kind === 'photo' ? exifCaptured(info.exif) : null;
   return {
     uri: info.localUri,
+    previewUri: info.uri,
     fileName: info.filename,
     kind,
     sizeBytes: new File(info.localUri).size,
