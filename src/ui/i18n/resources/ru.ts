@@ -216,6 +216,8 @@ export const ru: typeof en = {
     excludeDuplicates: 'Исключить',
     uploadAnyway: 'Загрузить',
     checkFailed: 'Не удалось обновить список кадров',
+    contributionTitle: 'Файлы добавлены',
+    contributionMessage: 'Будете ещё добавлять или всё уже загружено?',
   },
   info: {
     invite: 'Пригласить',
@@ -228,6 +230,11 @@ export const ru: typeof en = {
     release: 'Высвободить',
     releaseStorage: 'Высвободить неиспользованное хранилище',
     releaseMoney: 'Высвободить неиспользованные токены',
+  },
+  storageOffer: {
+    title: 'Не хватает места',
+    message: 'Не хватает {{amount}}. Поделиться хранилищем из личного запаса?',
+    failed: 'Не удалось поделиться хранилищем',
   },
   linkImage: {
     hint: 'Кнопка вставляет картинку из буфера обмена. Ссылка на картинку тоже подойдёт.',

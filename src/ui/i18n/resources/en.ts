@@ -215,6 +215,8 @@ export const en = {
     excludeDuplicates: 'Exclude',
     uploadAnyway: 'Upload',
     checkFailed: 'Could not refresh the items',
+    contributionTitle: 'Files added',
+    contributionMessage: 'Will you add more, or is that everything?',
   },
   info: {
     invite: 'Invite',
@@ -227,6 +229,11 @@ export const en = {
     release: 'Release',
     releaseStorage: 'Release unused storage',
     releaseMoney: 'Release unused tokens',
+  },
+  storageOffer: {
+    title: 'Not enough space',
+    message: '{{amount}} short. Share storage from your personal reserve?',
+    failed: 'Could not share storage',
   },
   linkImage: {
     hint: 'This button inserts a picture from the clipboard. An image link works too.',

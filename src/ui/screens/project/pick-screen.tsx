@@ -1,3 +1,4 @@
+import { BlurView } from 'expo-blur';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, ChevronDown, ImageOff, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,6 +14,7 @@ import {
   loadProjects,
   refreshGalleryAll,
   resolveDeviceAsset,
+  setContribution,
 } from '@/functionality';
 import { fileDigest } from '@/integrations/files/parts';
 import type { ProjectId } from '@/types/id';
@@ -28,7 +30,9 @@ import { useProjectCard, useUploads } from '@/ui/hooks';
 import { NoticeBanner } from '@/ui/kit/chrome/banner';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { BackButton, Button, IconButton } from '@/ui/kit/controls/button';
+import { Glass } from '@/ui/kit/primitives/glass';
 import { Text } from '@/ui/kit/primitives/text';
+import { offerStorage } from '@/ui/storage-offer';
 import { radius, space, useTheme } from '@/ui/theme';
 
 const PAGE = 60;
@@ -55,7 +59,7 @@ export default function PickScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const project = useProjectCard(id as ProjectId);
   const uploads = useUploads();
-  const { color } = useTheme();
+  const { color, name, shadow } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [assets, setAssets] = useState<DeviceAsset[]>([]);
@@ -73,6 +77,7 @@ export default function PickScreen() {
   const [duplicates, setDuplicates] = useState<Set<string>>(new Set());
   const [checking, setChecking] = useState(false);
   const [datesOnly, setDatesOnly] = useState(false);
+  const allSelected = useRef(false);
   const [selecting, setSelecting] = useState(true);
   const {
     viewer: preview,
@@ -230,6 +235,11 @@ export default function PickScreen() {
       const total = [...selectedRef.current].reduce((sum, id) => sum + (sizes.current[id] ?? 0), 0);
       if (total + known > limit) {
         setStorageWarning((value) => value + 1);
+        offerStorage(id as ProjectId, total + known - limit, (shared) => {
+          availableRef.current = (availableRef.current ?? 0) + shared;
+          selection.select(asset.id);
+          measure(asset);
+        });
         return;
       }
     }
@@ -268,6 +278,7 @@ export default function PickScreen() {
   };
 
   const selectAll = () => {
+    allSelected.current = true;
     setSelecting(true);
     const picked = ordered.filter(inDates);
     selection.replace(picked.map((asset) => asset.id));
@@ -275,6 +286,25 @@ export default function PickScreen() {
     if (picked.length > 0) {
       requestAnimationFrame(() => measureTile.current?.(0, () => undefined));
     }
+  };
+
+  const finishUpload = (auto: boolean) => {
+    const projectId = id as ProjectId;
+    goBack(router);
+    if (auto) {
+      void setContribution(projectId, 'done').catch(() => undefined);
+      return;
+    }
+    Alert.alert(t('picker.contributionTitle'), t('picker.contributionMessage'), [
+      {
+        text: t('members.moreComing'),
+        onPress: () => void setContribution(projectId, 'more_coming').catch(() => undefined),
+      },
+      {
+        text: t('members.done'),
+        onPress: () => void setContribution(projectId, 'done').catch(() => undefined),
+      },
+    ]);
   };
 
   const confirm = async () => {
@@ -328,6 +358,10 @@ export default function PickScreen() {
       const limit = availableRef.current;
       if (limit !== null && used > limit) {
         setStorageWarning((value) => value + 1);
+        offerStorage(projectId, used - limit, (shared) => {
+          availableRef.current = (availableRef.current ?? 0) + shared;
+          void confirm();
+        });
         return;
       }
       const dup = new Set(
@@ -339,7 +373,7 @@ export default function PickScreen() {
         enqueueUploads(entries.map((entry) => ({ ...entry.file, fingerprint: entry.fingerprint })));
       if (dup.size === 0) {
         await upload(prepared);
-        goBack(router);
+        finishUpload(allSelected.current);
         return;
       }
       Alert.alert(t('picker.duplicatesTitle'), t('picker.duplicatesMessage', { count: dup.size }), [
@@ -356,7 +390,7 @@ export default function PickScreen() {
             setDuplicates(new Set());
             if (rest.length === 0) return;
             await upload(rest);
-            goBack(router);
+            finishUpload(allSelected.current);
           },
         },
         {
@@ -364,7 +398,7 @@ export default function PickScreen() {
           onPress: async () => {
             setDuplicates(new Set());
             await upload(prepared);
-            goBack(router);
+            finishUpload(allSelected.current);
           },
         },
       ]);
@@ -481,7 +515,10 @@ export default function PickScreen() {
                 canSelect: true,
                 onSelectingChange: (next) => {
                   setSelecting(next);
-                  if (!next) selection.clear();
+                  if (!next) {
+                    allSelected.current = false;
+                    selection.clear();
+                  }
                 },
                 filters,
                 onFiltersChange: setFilters,
@@ -499,8 +536,21 @@ export default function PickScreen() {
             <View style={styles.headCentre}>
               <Pressable
                 onPress={() => setMenu((was) => !was)}
-                style={[styles.title, { backgroundColor: color.surface, borderColor: color.line }]}
+                style={[
+                  styles.title,
+                  {
+                    backgroundColor: color.glassFill,
+                    borderColor: color.glassEdge,
+                    boxShadow: shadow.glass,
+                  },
+                ]}
               >
+                <BlurView
+                  intensity={24}
+                  tint={name === 'dark' ? 'dark' : 'light'}
+                  pointerEvents="none"
+                  style={StyleSheet.absoluteFill}
+                />
                 <Text role="barTitle">{label}</Text>
                 <ChevronDown size={18} color={color.paper} />
               </Pressable>
@@ -512,6 +562,7 @@ export default function PickScreen() {
               size={44}
               on={selection.ids.size > 0 || datesOnly}
               onPress={() => {
+                allSelected.current = false;
                 if (selection.ids.size > 0) selection.clear();
                 else if (datesOnly) setDatesOnly(false);
                 setDuplicates(new Set());
@@ -524,14 +575,12 @@ export default function PickScreen() {
           {menu ? (
             <>
               <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenu(false)} />
-              <View
+              <Glass
                 style={[
                   styles.menu,
                   {
                     top: insets.top + 56,
                     left: (width - 240) / 2,
-                    backgroundColor: color.surface,
-                    borderColor: color.line,
                   },
                 ]}
               >
@@ -539,6 +588,7 @@ export default function PickScreen() {
                   <Pressable
                     key={item}
                     onPress={() => {
+                      allSelected.current = false;
                       setCollection(item);
                       setMenu(false);
                       closePreview();
@@ -554,7 +604,7 @@ export default function PickScreen() {
                     {item === collection ? <Check size={18} color={color.accent} /> : null}
                   </Pressable>
                 ))}
-              </View>
+              </Glass>
             </>
           ) : null}
         </GalleryLayer>
@@ -585,15 +635,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.s3,
     borderWidth: 1,
     borderRadius: radius.pill,
+    overflow: 'hidden',
   },
   menu: {
     position: 'absolute',
     width: 240,
     borderRadius: radius.card,
-    borderWidth: 1,
     paddingVertical: space.s1,
     zIndex: 30,
-    boxShadow: '0 12px 30px rgba(0,0,0,0.35)',
   },
   option: {
     minHeight: 48,

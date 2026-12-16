@@ -83,6 +83,7 @@ import {
 } from '@/ui/hooks';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { Text } from '@/ui/kit/primitives/text';
+import { offerStorage } from '@/ui/storage-offer';
 import { space } from '@/ui/theme';
 
 export default function NewMontageScreen() {
@@ -344,14 +345,23 @@ export default function NewMontageScreen() {
           : [...was.musicIds, made.originalId],
       }));
     } catch (failure) {
-      const reason = isApiError(failure) ? failure.details?.reason : null;
-      setMusicError(
-        reason === 'storage'
-          ? t('montage.order.storageError')
-          : reason === 'tokens'
-            ? t('montage.order.musicTokensError')
-            : t('montage.order.generateFailed'),
-      );
+      const details = isApiError(failure) ? failure.details : null;
+      const reason = details?.reason;
+      if (reason === 'storage') {
+        const needed = typeof details?.needed === 'number' ? details.needed : 0;
+        const free = typeof details?.free === 'number' ? details.free : 0;
+        const missing = Math.max(0, needed - free);
+        if (missing > 0) {
+          setMusicError(null);
+          offerStorage(projectId, missing, () => void generateMusic());
+        } else {
+          setMusicError(t('montage.order.storageError'));
+        }
+      } else if (reason === 'tokens') {
+        setMusicError(t('montage.order.musicTokensError'));
+      } else {
+        setMusicError(t('montage.order.generateFailed'));
+      }
     } finally {
       setGenerating(false);
     }
