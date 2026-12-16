@@ -47,15 +47,15 @@ export function DuplicateThreshold({
   const pan = Gesture.Pan()
     .minDistance(0)
     .onBegin((event) => {
-      position.value = Math.min(HEIGHT, Math.max(0, event.y));
+      position.value = HEIGHT - Math.min(HEIGHT, Math.max(0, event.y));
       scheduleOnRN(commit, event.y);
     })
     .onUpdate((event) => {
-      position.value = Math.min(HEIGHT, Math.max(0, event.y));
+      position.value = HEIGHT - Math.min(HEIGHT, Math.max(0, event.y));
       scheduleOnRN(commit, event.y);
     })
     .onEnd((event) => {
-      position.value = Math.min(HEIGHT, Math.max(0, event.y));
+      position.value = HEIGHT - Math.min(HEIGHT, Math.max(0, event.y));
       scheduleOnRN(commit, event.y, true);
     });
 
