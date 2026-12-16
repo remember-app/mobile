@@ -392,6 +392,8 @@ export const ru: typeof en = {
       generateMusic: 'Сгенерировать',
       generatingMusic: 'Генерируем…',
       generateFailed: 'Не удалось сгенерировать музыку',
+      storageError: 'Не хватает места в воспоминании',
+      musicTokensError: 'Не хватает токенов на музыку',
       summaryTitle: 'Проверьте заказ',
       tokens: 'Стоимость',
       level: 'Уровень монтажа',

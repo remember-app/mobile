@@ -64,6 +64,7 @@ export type MontagePreviewResponse = {
   quote: number;
   maxSeconds: number;
   levelMaxShots: Record<MontageLevel, number>;
+  generationQuote: number;
 };
 
 export type MontageManifestResponse = {

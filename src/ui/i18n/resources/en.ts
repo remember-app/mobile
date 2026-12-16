@@ -391,6 +391,8 @@ export const en = {
       generateMusic: 'Generate',
       generatingMusic: 'Generating…',
       generateFailed: 'Could not generate music',
+      storageError: 'Not enough space in the memory',
+      musicTokensError: 'Not enough tokens for music',
       summaryTitle: 'Check the order',
       tokens: 'Cost',
       level: 'Montage level',

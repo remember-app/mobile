@@ -36,6 +36,7 @@ export function MusicPage({
   onGenerate,
   onRefresh,
   generating,
+  price,
   generationError,
   active,
   width,
@@ -49,6 +50,7 @@ export function MusicPage({
   onGenerate: () => void;
   onRefresh: () => void;
   generating: boolean;
+  price?: string;
   generationError: string | null;
   active: boolean;
   width: number;
@@ -138,6 +140,7 @@ export function MusicPage({
               icon={Sparkles}
               variant="primary"
               disabled={generating}
+              price={price}
               onPress={onGenerate}
             />
             {generationError ? (

@@ -69,6 +69,7 @@ import {
   STEPS,
   Start,
 } from '@/ui/components/montage/order/wizard';
+import { money } from '@/ui/format';
 import { useGalleryMedia } from '@/ui/gallery-media';
 import {
   useAccount,
@@ -113,6 +114,7 @@ export default function NewMontageScreen() {
     quote: number;
     maxSeconds: number;
     levelMaxShots: Record<MontageLevel, number>;
+    generationQuote: number;
   } | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -322,9 +324,12 @@ export default function NewMontageScreen() {
     void loadProjectSongs(projectId, true);
   }, [projectId]);
 
+  const musicGenerating = generating || songs.some((song) => song.status === 'generating');
+  const generationPrice = preview ? money(preview.generationQuote) : undefined;
+
   const generateMusic = async () => {
     const token = currentToken();
-    if (!token || generating) return;
+    if (!token || musicGenerating) return;
     setGenerating(true);
     setMusicError(null);
     try {
@@ -339,11 +344,13 @@ export default function NewMontageScreen() {
           : [...was.musicIds, made.originalId],
       }));
     } catch (failure) {
-      const code = isApiError(failure) ? failure.code : null;
+      const reason = isApiError(failure) ? failure.details?.reason : null;
       setMusicError(
-        code === 'capacity_exceeded'
-          ? t('montage.order.tokensError')
-          : t('montage.order.generateFailed'),
+        reason === 'storage'
+          ? t('montage.order.storageError')
+          : reason === 'tokens'
+            ? t('montage.order.musicTokensError')
+            : t('montage.order.generateFailed'),
       );
     } finally {
       setGenerating(false);
@@ -546,7 +553,8 @@ export default function NewMontageScreen() {
               onSelect={chooseSong}
               onGenerate={() => void generateMusic()}
               onRefresh={refreshSongs}
-              generating={generating}
+              generating={musicGenerating}
+              price={generationPrice}
               generationError={musicError}
               active={index === 3}
             />
