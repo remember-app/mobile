@@ -43,7 +43,6 @@ import { radius, space, useTheme } from '@/ui/theme';
 const PAGE = 60;
 
 type Resolved = {
-  localId: string;
   uri: string;
   previewUri: string;
   fileName: string;
@@ -106,6 +105,8 @@ export default function PickScreen() {
   useEffect(() => {
     if (preview === null) setClosingPreview(false);
   }, [preview]);
+  const selectedRef = useRef<ReadonlySet<string>>(selection.ids);
+  selectedRef.current = selection.ids;
   const resolved = useRef(new Map<string, Awaited<ReturnType<typeof resolveDeviceAsset>>>());
   const resolving = useRef(
     new Map<string, Promise<Awaited<ReturnType<typeof resolveDeviceAsset>>>>(),
@@ -198,8 +199,11 @@ export default function PickScreen() {
   }, []);
 
   const toggle = (asset: DeviceAsset) => {
-    if (selection.has(asset.id)) selection.deselect(asset.id);
-    else selection.select(asset.id);
+    if (selectedRef.current.has(asset.id)) {
+      selection.deselect(asset.id);
+      return;
+    }
+    selection.select(asset.id);
   };
 
   const loadRange = async () => {
@@ -272,47 +276,8 @@ export default function PickScreen() {
       .sort(
         (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
       );
-    // Счёт начинается с числа выбранных; уменьшится, только если что-то не пойдёт в отправку.
-    beginUploadSession(projectId, chosen.length);
-    // Плитки появляются сразу, ещё до того, как о файлах прочитаны сведения.
-    const reserved = reserveUploads(
-      projectId,
-      chosen.map((asset) => ({
-        previewUri: asset.uri,
-        fileName: asset.fileName,
-        kind: asset.kind,
-        capturedAt: asset.createdAt,
-        durationSeconds: asset.kind === 'video' ? asset.duration : null,
-      })),
-    );
-    goBack(router);
-    const filled = new Set<string>();
-    // Уже загруженные кадры, сгруппированные по размеру файла: дешёвая проверка на дубль.
-    const known = new Map<number, Item[]>();
-    if (galleryState(projectId).status === 'ready') {
-      for (const item of galleryState(projectId).items) {
-        const list = known.get(item.media.bytes);
-        if (list) list.push(item);
-        else known.set(item.media.bytes, [item]);
-      }
-    }
-    const looksSame = (items: Item[], entry: Resolved): boolean =>
-      items.some((item) => {
-        if (item.kind !== entry.kind) return false;
-        const dims = item.media.meta.dimensions;
-        if (!dims || entry.width <= 0 || entry.height <= 0) return false;
-        const direct = dims.width === entry.width && dims.height === entry.height;
-        const rotated = dims.width === entry.height && dims.height === entry.width;
-        if (!direct && !rotated) return false;
-        if (entry.kind === 'video') {
-          const duration = item.media.meta.duration;
-          if (duration === null || entry.durationSeconds === null) return false;
-          if (Math.abs(duration - entry.durationSeconds) > 1.5) return false;
-        }
-        return true;
-      });
     try {
-      // Сведения о всём наборе читаем параллельно; после этого плитки готовы к отправке.
+      // Сведения о всём наборе читаем до перехода: место проверяем один раз, заранее.
       const entries: (Resolved | null)[] = new Array(chosen.length).fill(null);
       let next = 0;
       await Promise.all(
@@ -321,11 +286,9 @@ export default function PickScreen() {
             const at = next++;
             if (at >= chosen.length) return;
             const asset = chosen[at];
-            const slot = reserved[at];
-            if (!asset || !slot) continue;
+            if (!asset) continue;
             const local = await localOf(asset);
             entries[at] = {
-              localId: slot.localId,
               uri: local.uri,
               previewUri: local.previewUri,
               fileName: local.fileName,
@@ -339,26 +302,69 @@ export default function PickScreen() {
           }
         }),
       );
-
-      const askShare = (missing: number): Promise<number | null> =>
-        new Promise((resolve) => {
+      const total = entries.reduce((sum, entry) => sum + (entry?.sizeBytes ?? 0), 0);
+      const limit = availableRef.current;
+      if (limit !== null && total > limit) {
+        const shared = await new Promise<number | null>((resolve) => {
           offerStorage(
             projectId,
-            missing,
-            (shared) => resolve(shared),
+            total - limit,
+            (amount) => resolve(amount),
             () => resolve(null),
           );
         });
-
-      let budget = availableRef.current;
+        if (shared === null) {
+          busy.current = false;
+          return;
+        }
+        availableRef.current = (availableRef.current ?? 0) + shared;
+      }
+      // Место есть: возвращаемся в галерею и сразу ставим весь набор в отправку.
+      beginUploadSession(projectId, chosen.length);
+      const reserved = reserveUploads(
+        projectId,
+        chosen.map((asset) => ({
+          previewUri: asset.uri,
+          fileName: asset.fileName,
+          kind: asset.kind,
+          capturedAt: asset.createdAt,
+          durationSeconds: asset.kind === 'video' ? asset.duration : null,
+        })),
+      );
+      const filled = new Set<string>();
+      // Уже загруженные кадры, сгруппированные по размеру файла: дешёвая проверка на дубль.
+      const known = new Map<number, Item[]>();
+      if (galleryState(projectId).status === 'ready') {
+        for (const item of galleryState(projectId).items) {
+          const list = known.get(item.media.bytes);
+          if (list) list.push(item);
+          else known.set(item.media.bytes, [item]);
+        }
+      }
+      const looksSame = (items: Item[], entry: Resolved): boolean =>
+        items.some((item) => {
+          if (item.kind !== entry.kind) return false;
+          const dims = item.media.meta.dimensions;
+          if (!dims || entry.width <= 0 || entry.height <= 0) return false;
+          const direct = dims.width === entry.width && dims.height === entry.height;
+          const rotated = dims.width === entry.height && dims.height === entry.width;
+          if (!direct && !rotated) return false;
+          if (entry.kind === 'video') {
+            const duration = item.media.meta.duration;
+            if (duration === null || entry.durationSeconds === null) return false;
+            if (Math.abs(duration - entry.durationSeconds) > 1.5) return false;
+          }
+          return true;
+        });
       for (let at = 0; at < entries.length; at += 1) {
         const entry = entries[at];
-        if (!entry) continue;
+        const slot = reserved[at];
+        if (!entry || !slot) continue;
         // Тот же размер, пропорции и длительность — скорее всего, кадр уже здесь.
         const candidates = known.get(entry.sizeBytes);
         if (candidates && looksSame(candidates, entry)) {
           if (
-            markSuspected(entry.localId, {
+            markSuspected(slot.localId, {
               uri: entry.uri,
               previewUri: entry.previewUri,
               fileName: entry.fileName,
@@ -368,22 +374,12 @@ export default function PickScreen() {
               durationSeconds: entry.durationSeconds,
             })
           ) {
-            filled.add(entry.localId);
+            filled.add(slot.localId);
           }
           continue;
         }
-        if (budget !== null && entry.sizeBytes > budget) {
-          let missing = entry.sizeBytes - budget;
-          for (let rest = at + 1; rest < entries.length; rest += 1) {
-            missing += entries[rest]?.sizeBytes ?? 0;
-          }
-          const shared = await askShare(missing);
-          if (shared === null) break;
-          budget += shared;
-        }
-        if (budget !== null) budget -= entry.sizeBytes;
         if (
-          fillUpload(entry.localId, {
+          fillUpload(slot.localId, {
             uri: entry.uri,
             fileName: entry.fileName,
             kind: entry.kind,
@@ -392,20 +388,18 @@ export default function PickScreen() {
             durationSeconds: entry.durationSeconds,
           })
         ) {
-          filled.add(entry.localId);
+          filled.add(slot.localId);
         }
       }
       // Плитки, до которых разбор не дошёл или которые отменили, убираем из галереи.
       for (const slot of reserved) {
         if (!filled.has(slot.localId)) removeUpload(slot.localId);
       }
+      goBack(router);
       settleUploadSession(projectId);
       askContribution(allSelected.current);
     } catch {
-      for (const slot of reserved) {
-        if (!filled.has(slot.localId)) removeUpload(slot.localId);
-      }
-      settleUploadSession(projectId);
+      busy.current = false;
       Alert.alert(t('picker.checkFailed'));
     }
   };
