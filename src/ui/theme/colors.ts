@@ -1,6 +1,8 @@
 export type Color = {
   ink: string;
   surface: string;
+  glassFill: string;
+  glassEdge: string;
   raise: string;
   raiseSoft: string;
   line: string;
@@ -43,6 +45,8 @@ export type Color = {
 const dark: Color = {
   ink: '#0B0B12',
   surface: '#16161F',
+  glassFill: 'rgba(22,22,31,0.55)',
+  glassEdge: 'rgba(255,255,255,0.16)',
   raise: '#22222E',
   raiseSoft: '#1A1A24',
   line: '#2C2C3A',
@@ -85,6 +89,8 @@ const dark: Color = {
 const light: Color = {
   ink: '#F2EFE7',
   surface: '#FFFFFF',
+  glassFill: 'rgba(255,255,255,0.62)',
+  glassEdge: 'rgba(21,21,28,0.10)',
   raise: '#F7F4EC',
   raiseSoft: '#F7F4EC',
   line: '#E4DFD3',
@@ -129,6 +135,7 @@ export type Shadow = {
   cardLarge: string;
   primary: string;
   round: string;
+  glass: string;
 };
 const shadow: Record<'dark' | 'light', Shadow> = {
   dark: {
@@ -136,12 +143,14 @@ const shadow: Record<'dark' | 'light', Shadow> = {
     cardLarge: 'none',
     primary: '0 12px 32px rgba(75,91,255,0.38)',
     round: '0 6px 18px rgba(75,91,255,0.40)',
+    glass: '0 8px 24px rgba(0,0,0,0.24)',
   },
   light: {
     card: '0 2px 10px rgba(28,24,14,0.05)',
     cardLarge: '0 6px 20px rgba(28,24,14,0.10)',
     primary: '0 12px 28px rgba(59,63,224,0.28)',
     round: '0 6px 16px rgba(59,63,224,0.30)',
+    glass: '0 4px 14px rgba(28,24,14,0.10)',
   },
 };
 export type ThemeName = 'dark' | 'light';
