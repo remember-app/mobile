@@ -69,6 +69,9 @@ export function PhotoTile({
   const chosen = selected === true;
   const cancellable = upload !== undefined && upload.onCancel !== undefined;
   const sourceKey = sourceKeyOf(source);
+  // Быстрый предпросмотр фототеки приходит неготовым: в память его можно, на диск — нет,
+  // иначе недогруженный кадр переживёт перезапуск и останется мыльным.
+  const cachePolicy = sourceKey.startsWith('ph://') ? 'memory' : 'memory-disk';
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     setLoaded(false);
@@ -82,7 +85,7 @@ export function PhotoTile({
           style={styles.fill}
           contentFit="cover"
           transition={120}
-          cachePolicy="memory-disk"
+          cachePolicy={cachePolicy}
           recyclingKey={id}
           onLoad={() => setLoaded(true)}
         />
