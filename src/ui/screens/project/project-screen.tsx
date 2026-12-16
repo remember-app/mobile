@@ -1,11 +1,12 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Check, CircleX, CopySlash } from 'lucide-react-native';
+import { Check, CircleX, CopySlash, HelpCircle } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   acceptDuplicate,
+  clearContributionPrompt,
   dismissDuplicate,
   downloadItems,
   loadGallery,
@@ -30,6 +31,7 @@ import {
   retryUpload,
   saveItemsToPhone,
   sendSuspected,
+  setContribution,
   shareItem,
   shareText,
   uploadSessionOf,
@@ -57,6 +59,7 @@ import { useGallerySelection } from '@/ui/gallery-selection';
 import {
   useAccount,
   useAvatar,
+  useContributionPrompt,
   useGallery,
   useLabels,
   useMembers,
@@ -129,6 +132,7 @@ export default function ProjectScreen() {
     () => pending.filter((upload) => upload.status === 'suspected'),
     [pending],
   );
+  const contributionPrompt = useContributionPrompt(projectId);
   // Сервер убирает кадр-дубль из воспоминания: перечитываем галерею, чтобы он исчез.
   useEffect(() => {
     if (duplicates.length > 0) void loadGallery(projectId, true);
@@ -259,7 +263,6 @@ export default function ProjectScreen() {
         actions: [
           {
             label: t('project.keepDuplicates'),
-            primary: true,
             onPress: () => {
               void (async () => {
                 for (const skip of [...duplicates]) {
@@ -272,6 +275,7 @@ export default function ProjectScreen() {
           },
           {
             label: t('project.hideDuplicates'),
+            primary: true,
             onPress: () => {
               for (const skip of duplicates) dismissDuplicate(skip.uploadId);
               for (const item of suspected) void removeUpload(item.localId);
@@ -302,8 +306,25 @@ export default function ProjectScreen() {
         ],
       });
     }
+    if (contributionPrompt) {
+      const answer = (contribution: 'more_coming' | 'done') => {
+        clearContributionPrompt(projectId);
+        void setContribution(projectId, contribution).catch(() => undefined);
+      };
+      list.push({
+        id: 'contribution',
+        tone: 'info',
+        icon: HelpCircle,
+        title: t('picker.contributionTitle'),
+        text: t('picker.contributionMessage'),
+        actions: [
+          { label: t('members.moreComing'), onPress: () => answer('more_coming') },
+          { label: t('members.done'), primary: true, onPress: () => answer('done') },
+        ],
+      });
+    }
     return list;
-  }, [duplicates, failed, projectId, suspected, t]);
+  }, [contributionPrompt, duplicates, failed, projectId, suspected, t]);
   const expandedHeader = banner || notifications.length > 0;
   const top =
     insets.top + space.s2 + 44 + (expandedHeader ? card + space.s2 * 2 + 2 : 0) + space.s2;

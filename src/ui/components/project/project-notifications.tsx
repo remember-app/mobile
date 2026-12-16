@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon, type IconComponent } from '@/ui/kit/primitives/icon';
 import { Text } from '@/ui/kit/primitives/text';
-import { radius, space, useTheme } from '@/ui/theme';
+import { height, radius, space, useTheme } from '@/ui/theme';
 
 export type NotificationTone = 'danger' | 'accent' | 'info';
 
@@ -22,41 +22,16 @@ export type ProjectNotification = {
   actions: NotificationAction[];
 };
 
-function looks(tone: NotificationTone, color: ReturnType<typeof useTheme>['color']) {
-  if (tone === 'danger') {
-    return {
-      fill: color.dangerSoft,
-      edge: color.dangerEdge,
-      iconFill: color.dangerTextSoft,
-      icon: color.dangerText,
-      action: color.dangerFill,
-      actionText: color.onFill,
-    };
-  }
-  if (tone === 'accent') {
-    return {
-      fill: color.accentSoft,
-      edge: color.accentEdge,
-      iconFill: color.accentSoft,
-      icon: color.accentText,
-      action: color.accent,
-      actionText: color.onFill,
-    };
-  }
-  return {
-    fill: color.raiseSoft,
-    edge: color.line,
-    iconFill: color.raise,
-    icon: color.paper,
-    action: color.raise,
-    actionText: color.paper,
-  };
+function tintOf(tone: NotificationTone, color: ReturnType<typeof useTheme>['color']): string {
+  if (tone === 'danger') return color.dangerText;
+  if (tone === 'accent') return color.accentText;
+  return color.muted;
 }
 
 export function NotificationCard({
   notification,
   width,
-  height,
+  height: cardHeight,
   index,
   count,
 }: {
@@ -67,15 +42,16 @@ export function NotificationCard({
   count: number;
 }) {
   const { color } = useTheme();
-  const look = looks(notification.tone, color);
+  const tint = tintOf(notification.tone, color);
   return (
     <View
-      style={[styles.card, { width, height, backgroundColor: look.fill, borderColor: look.edge }]}
+      style={[
+        styles.card,
+        { width, height: cardHeight, backgroundColor: color.raiseSoft, borderColor: color.line },
+      ]}
     >
       <View style={styles.head}>
-        <View style={[styles.icon, { backgroundColor: look.iconFill }]}>
-          <Icon icon={notification.icon} size={16} color={look.icon} />
-        </View>
+        <Icon icon={notification.icon} size={18} color={tint} />
         <Text role="row" numberOfLines={1} style={styles.title}>
           {notification.title}
         </Text>
@@ -86,7 +62,7 @@ export function NotificationCard({
         ) : null}
       </View>
       {notification.text ? (
-        <Text role="meta" tone="muted" numberOfLines={2} style={styles.text}>
+        <Text role="meta" tone="muted" numberOfLines={2}>
           {notification.text}
         </Text>
       ) : (
@@ -100,10 +76,12 @@ export function NotificationCard({
             accessibilityRole="button"
             style={[
               styles.action,
-              action.primary ? { backgroundColor: look.action } : { borderColor: look.edge },
+              action.primary
+                ? { backgroundColor: color.accent, borderColor: color.accent }
+                : { borderColor: color.line },
             ]}
           >
-            <Text role="controlSm" style={{ color: action.primary ? look.actionText : look.icon }}>
+            <Text role="controlSm" style={{ color: action.primary ? color.onFill : color.paper }}>
               {action.label}
             </Text>
           </Pressable>
@@ -127,29 +105,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.s2,
   },
-  icon: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   title: {
     flex: 1,
-  },
-  text: {
-    marginLeft: 28 + space.s2,
   },
   grow: {
     flex: 1,
   },
   actions: {
     flexDirection: 'row',
-    gap: space.s1,
-    marginLeft: 28 + space.s2,
+    gap: space.s2,
   },
   action: {
-    minHeight: 28,
+    minHeight: height.small,
     paddingHorizontal: space.s3,
     borderRadius: radius.pill,
     borderWidth: 1,

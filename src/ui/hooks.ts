@@ -4,6 +4,7 @@ import {
   analysisJobsState,
   avatarState,
   contactsState,
+  contributionPromptOf,
   galleryState,
   inviteState,
   labelsState,
@@ -20,6 +21,7 @@ import {
   subscribeAnalysisJobs,
   subscribeAvatar,
   subscribeContacts,
+  subscribeContribution,
   subscribeGallery,
   subscribeInvites,
   subscribeLabels,
@@ -75,6 +77,9 @@ export function useMontagePolling(projectId: ProjectId, running: boolean): void 
 
 export function useAnalysisJobs(projectId: ProjectId) {
   return useScoped(subscribeAnalysisJobs, analysisJobsState, projectId);
+}
+export function useContributionPrompt(projectId: ProjectId) {
+  return useScoped(subscribeContribution, contributionPromptOf, projectId);
 }
 export const useAvatar = () => useStore(subscribeAvatar, avatarState);
 export const useProjects = () => useStore(subscribeProjects, projectsState);

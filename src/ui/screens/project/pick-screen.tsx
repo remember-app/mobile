@@ -15,6 +15,7 @@ import {
   loadDeviceAssets,
   loadProjects,
   markSuspected,
+  promptContribution,
   removeUpload,
   reserveUploads,
   resolveDeviceAsset,
@@ -252,16 +253,8 @@ export default function PickScreen() {
       void setContribution(projectId, 'done').catch(() => undefined);
       return;
     }
-    Alert.alert(t('picker.contributionTitle'), t('picker.contributionMessage'), [
-      {
-        text: t('members.moreComing'),
-        onPress: () => void setContribution(projectId, 'more_coming').catch(() => undefined),
-      },
-      {
-        text: t('members.done'),
-        onPress: () => void setContribution(projectId, 'done').catch(() => undefined),
-      },
-    ]);
+    // Вопрос живёт в верхней плашке воспоминания, а не отдельным алертом.
+    promptContribution(projectId);
   };
 
   const confirm = async () => {

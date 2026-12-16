@@ -152,6 +152,12 @@ export {
   shareProjectConsumables,
 } from './project/consumables';
 export {
+  clearContributionPrompt,
+  contributionPromptOf,
+  promptContribution,
+  subscribeContribution,
+} from './project/contribution';
+export {
   acceptInvite,
   checkInvite,
   clearInvites,
