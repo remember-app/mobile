@@ -8,8 +8,8 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { space, useTheme } from '@/ui/theme';
 
 const HEIGHT = 168;
-const WIDTH = 32;
-const THUMB = 18;
+const WIDTH = 52;
+const THUMB = 22;
 const MIN = 0;
 const MAX = 20;
 
@@ -47,15 +47,15 @@ export function DuplicateThreshold({
   const pan = Gesture.Pan()
     .minDistance(0)
     .onBegin((event) => {
-      position.value = clampY(event.y);
+      position.value = Math.min(HEIGHT, Math.max(0, event.y));
       scheduleOnRN(commit, event.y);
     })
     .onUpdate((event) => {
-      position.value = clampY(event.y);
+      position.value = Math.min(HEIGHT, Math.max(0, event.y));
       scheduleOnRN(commit, event.y);
     })
     .onEnd((event) => {
-      position.value = clampY(event.y);
+      position.value = Math.min(HEIGHT, Math.max(0, event.y));
       scheduleOnRN(commit, event.y, true);
     });
 
@@ -98,14 +98,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     bottom: 0,
-    width: 4,
-    borderRadius: 2,
+    width: 6,
+    borderRadius: 3,
   },
   fill: {
     position: 'absolute',
     bottom: 0,
-    width: 4,
-    borderRadius: 2,
+    width: 6,
+    borderRadius: 3,
   },
   thumb: {
     position: 'absolute',
