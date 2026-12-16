@@ -1,3 +1,4 @@
+import { File } from 'expo-file-system';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 
 import { currentToken, onSignOut } from '@/functionality/auth/session';
@@ -106,7 +107,8 @@ async function stage(file: UploadFile, localId: string) {
   try {
     const uri = await cacheLocalFile(file.uri, stagedName(localId, file.fileName), file.projectId);
     let posterUri: string | null = null;
-    if (file.kind === 'photo') posterUri = uri;
+    // Кадр в галерее — системный предпросмотр, а не полная копия: она нужна только для отправки.
+    if (file.kind === 'photo') posterUri = file.uri;
     if (file.kind === 'video') {
       try {
         const shot = await VideoThumbnails.getThumbnailAsync(uri, { time: 200, quality: 0.7 });
@@ -423,6 +425,14 @@ async function finish(item: QueuedUpload, done: UploadComplete): Promise<void> {
     if (item.posterUri) localPreviews.set(done.itemId, item.posterUri);
     if (item.kind === 'video') {
       localPlaybacks.set(done.itemId, item.uri);
+    }
+    // Полная копия кадра больше не нужна: галерея показывает предпросмотр, а сервер — производные.
+    if (item.kind === 'photo' && item.staged) {
+      try {
+        new File(item.uri).delete();
+      } catch (error) {
+        console.warn('uploaded photo copy could not be removed:', error);
+      }
     }
   }
   await Promise.allSettled(

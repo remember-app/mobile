@@ -127,10 +127,12 @@ export default function ProjectScreen() {
     const labelColors = new Map(labels.labels.map((label) => [label.id, label.color]));
     const filePhoto = (item: (typeof visibleItems)[number]): Photo => {
       const tile = tileOf(item, media);
+      // Пока сервер не отдал производные версии, показываем предпросмотр с телефона.
+      const local = localPreviewOf(item.id);
       return {
         ...tile,
-        source: localPreviewOf(item.id) ?? tile.source,
-        preview: localPreviewOf(item.id) ?? tile.preview,
+        source: tile.source ?? local ?? null,
+        preview: tile.preview ?? local ?? null,
         selected: selecting ? selection.has(item.id) : undefined,
         author:
           filters.uploaderIds.length > 0

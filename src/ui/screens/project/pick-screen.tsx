@@ -380,25 +380,42 @@ export default function PickScreen() {
         });
       };
 
-      for (let at = 0; at < chosen.length; at += 1) {
-        const asset = chosen[at];
-        if (!asset) continue;
-        const local = await localOf(asset);
+      // Сведения о всём наборе читаем параллельно и заранее: плитки появляются в галерее разом.
+      const entries: (Prepared | null)[] = new Array(chosen.length).fill(null);
+      let next = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(6, chosen.length) }, async () => {
+          for (;;) {
+            const at = next++;
+            if (at >= chosen.length) return;
+            const asset = chosen[at];
+            if (!asset) continue;
+            const local = await localOf(asset);
+            entries[at] = {
+              assetId: asset.id,
+              fingerprint: null,
+              file: {
+                projectId,
+                uri: local.uri,
+                fileName: local.fileName,
+                kind: local.kind,
+                sizeBytes: local.sizeBytes,
+                capturedAt: local.capturedAt,
+                durationSeconds: local.durationSeconds,
+              },
+            };
+          }
+        }),
+      );
+
+      for (let at = 0; at < entries.length; at += 1) {
+        const entry = entries[at];
+        if (!entry) continue;
         // Отпечаток считаем только у файлов, чей размер совпал с уже загруженным.
-        const fingerprint = knownSizes.has(local.sizeBytes) ? await fileDigest(local.uri) : null;
-        const entry: Prepared = {
-          assetId: asset.id,
-          fingerprint,
-          file: {
-            projectId,
-            uri: local.uri,
-            fileName: local.fileName,
-            kind: local.kind,
-            sizeBytes: local.sizeBytes,
-            capturedAt: local.capturedAt,
-            durationSeconds: local.durationSeconds,
-          },
-        };
+        const fingerprint = knownSizes.has(entry.file.sizeBytes)
+          ? await fileDigest(entry.file.uri)
+          : null;
+        entry.fingerprint = fingerprint;
         if (fingerprint !== null && known.has(fingerprint) && decision !== 'upload') {
           if (decision === null) {
             held.push(entry);
@@ -408,9 +425,8 @@ export default function PickScreen() {
         }
         if (budget !== null && entry.file.sizeBytes > budget) {
           let missing = entry.file.sizeBytes - budget;
-          for (let rest = at + 1; rest < chosen.length; rest += 1) {
-            const next = chosen[rest];
-            if (next) missing += (await localOf(next)).sizeBytes;
+          for (let rest = at + 1; rest < entries.length; rest += 1) {
+            missing += entries[rest]?.file.sizeBytes ?? 0;
           }
           const shared = await askShare(missing);
           if (shared === null) break;
