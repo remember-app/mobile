@@ -279,6 +279,8 @@ export function toSong(wire: SongWire): Song {
     previewCoverUrl: wire.previewCoverUrl,
     duration: wire.duration,
     uploadedBy: wire.uploadedBy,
+    status: wire.status,
+    generated: wire.generated,
   };
 }
 

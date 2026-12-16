@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Pressable,
@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   createMontage,
   currentToken,
+  generateProjectSong,
   loadGallery,
   loadLabels,
   loadLibrarySongs,
@@ -116,6 +117,8 @@ export default function NewMontageScreen() {
   const [previewFailed, setPreviewFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [musicError, setMusicError] = useState<string | null>(null);
   const [payer, setPayer] = useState<'project' | 'user' | null>(null);
   const galleryViewer = useGalleryViewer();
   const mediaInfo = useMediaInfo(projectId, gallery.items);
@@ -315,6 +318,38 @@ export default function NewMontageScreen() {
     busy ||
     photos.length === 0;
 
+  const refreshSongs = useCallback(() => {
+    void loadProjectSongs(projectId, true);
+  }, [projectId]);
+
+  const generateMusic = async () => {
+    const token = currentToken();
+    if (!token || generating) return;
+    setGenerating(true);
+    setMusicError(null);
+    try {
+      const made = await generateProjectSong(projectId, {
+        seconds: Math.min(180, Math.max(45, draft.targetSeconds)),
+        prompt: draft.prompt.trim() || null,
+        payFrom,
+      });
+      change((was) => ({
+        musicIds: was.musicIds.includes(made.originalId)
+          ? was.musicIds
+          : [...was.musicIds, made.originalId],
+      }));
+    } catch (failure) {
+      const code = isApiError(failure) ? failure.code : null;
+      setMusicError(
+        code === 'capacity_exceeded'
+          ? t('montage.order.tokensError')
+          : t('montage.order.generateFailed'),
+      );
+    } finally {
+      setGenerating(false);
+    }
+  };
+
   const go = (next: number) => {
     saveDescription();
     setScrolling(false);
@@ -509,6 +544,10 @@ export default function NewMontageScreen() {
               songs={songs}
               musicIds={draft.musicIds}
               onSelect={chooseSong}
+              onGenerate={() => void generateMusic()}
+              onRefresh={refreshSongs}
+              generating={generating}
+              generationError={musicError}
               active={index === 3}
             />
             <OrderPage width={width} height={height}>

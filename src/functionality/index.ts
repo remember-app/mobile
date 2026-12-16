@@ -233,6 +233,7 @@ export {
 export {
   attachProjectSong,
   detachProjectSong,
+  generateProjectSong,
   hydrateLibrarySongs,
   hydrateProjectSongs,
   librarySongsState,

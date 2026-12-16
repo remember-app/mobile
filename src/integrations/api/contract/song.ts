@@ -1,5 +1,7 @@
 import type { PageResponse } from './common';
 
+export type SongStatus = 'generating' | 'ready' | 'failed';
+
 export type SongResponse = {
   id: string;
   name: string;
@@ -12,6 +14,8 @@ export type SongResponse = {
   previewCoverUrl: string | null;
   duration: number | null;
   uploadedBy: string | null;
+  status: SongStatus;
+  generated: boolean;
 };
 
 export type SongWithUrlResponse = SongResponse & {
@@ -19,3 +23,12 @@ export type SongWithUrlResponse = SongResponse & {
 };
 
 export type SongsPageResponse = PageResponse<SongResponse>;
+
+export type GenerateSongResponse = {
+  song: SongResponse;
+  charge: {
+    quote: number;
+    actual: number | null;
+    status: 'quoted' | 'charged' | 'cancelled';
+  };
+};

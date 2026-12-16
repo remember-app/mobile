@@ -10,6 +10,7 @@ import type {
   ContributionStatus,
   CursorPageResponse,
   DonateConsumablesResponse,
+  GenerateSongResponse,
   ItemLinksResponse,
   ItemResponse,
   JoinResponse,
@@ -80,6 +81,7 @@ export type JoinResultWire = JoinResponse;
 
 export type SongWire = SongResponse;
 export type SongWithUrlWire = SongWithUrlResponse;
+export type GenerateSongWire = GenerateSongResponse;
 
 export type MontageWire = MontageResponse;
 export type MontageTemplateWire = MontageTemplateResponse;

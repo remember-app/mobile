@@ -1,5 +1,7 @@
 import type { MediaId, SongId, UserId } from '@/types/id';
 
+export type SongStatus = 'generating' | 'ready' | 'failed';
+
 export type Song = {
   id: SongId;
   name: string;
@@ -12,6 +14,8 @@ export type Song = {
   previewCoverUrl: string | null;
   duration: number | null;
   uploadedBy: UserId | null;
+  status: SongStatus;
+  generated: boolean;
 };
 
 export type SongWithUrl = Song & {

@@ -1,5 +1,5 @@
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { Check, Music } from 'lucide-react-native';
+import { Check, Music, Sparkles } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
@@ -16,6 +16,8 @@ import { songUrl } from '@/functionality';
 import { cachedUrl, keepUrl } from '@/integrations/files/media-cache';
 import type { Song } from '@/models';
 import type { SongId } from '@/types/id';
+import { Button } from '@/ui/kit/controls/button';
+import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { Divider } from '@/ui/kit/primitives/bits';
 import { Card } from '@/ui/kit/primitives/card';
 import { Image } from '@/ui/kit/primitives/image';
@@ -31,6 +33,10 @@ export function MusicPage({
   songs,
   musicIds,
   onSelect,
+  onGenerate,
+  onRefresh,
+  generating,
+  generationError,
   active,
   width,
   height,
@@ -40,6 +46,10 @@ export function MusicPage({
   songs: readonly Song[];
   musicIds: readonly string[];
   onSelect: (mediaId: string) => void;
+  onGenerate: () => void;
+  onRefresh: () => void;
+  generating: boolean;
+  generationError: string | null;
   active: boolean;
   width: number;
   height: number;
@@ -81,6 +91,13 @@ export function MusicPage({
     if (playingId && status.didJustFinish) setPlayingId(null);
   }, [playingId, status.didJustFinish]);
 
+  useEffect(() => {
+    if (!active) return;
+    if (!songs.some((song) => song.status === 'generating')) return;
+    const timer = setInterval(onRefresh, 5000);
+    return () => clearInterval(timer);
+  }, [active, onRefresh, songs]);
+
   return (
     <OrderPage width={width} height={height}>
       <Card clip style={[styles.card, { marginTop: top + space.s2, marginBottom: bottom }]}>
@@ -111,6 +128,25 @@ export function MusicPage({
             )}
           />
         )}
+        <View>
+          <Divider hairline />
+          <View style={styles.generateBody}>
+            <Button
+              label={
+                generating ? t('montage.order.generatingMusic') : t('montage.order.generateMusic')
+              }
+              icon={Sparkles}
+              variant="primary"
+              disabled={generating}
+              onPress={onGenerate}
+            />
+            {generationError ? (
+              <Text role="meta" tone="danger">
+                {generationError}
+              </Text>
+            ) : null}
+          </View>
+        </View>
       </Card>
     </OrderPage>
   );
@@ -131,16 +167,21 @@ function TrackRow({
 }) {
   const { color } = useTheme();
   const styles = useStyles();
+  const playable = song.status === 'ready';
   return (
     <View style={styles.row}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={song.name}
+        accessibilityState={{ disabled: !playable }}
+        disabled={!playable}
         onPress={onPlay}
         style={styles.trackMain}
       >
         <View style={styles.art}>
-          {song.coverUrl ? (
+          {song.status === 'generating' ? (
+            <CircularSpinner size={18} />
+          ) : song.coverUrl ? (
             <Image
               source={song.coverUrl}
               scope="music"
@@ -162,9 +203,14 @@ function TrackRow({
           <Text role="row" numberOfLines={1} style={playing ? { color: color.accentText } : null}>
             {song.name}
           </Text>
-          <Text role="meta" tone="muted" numberOfLines={1}>
-            {song.author}
-          </Text>
+          {song.author ? (
+            <View style={styles.author}>
+              {song.generated ? <Sparkles size={12} color={color.accent} /> : null}
+              <Text role="meta" tone="muted" numberOfLines={1} style={styles.authorName}>
+                {song.author}
+              </Text>
+            </View>
+          ) : null}
         </View>
       </Pressable>
       <Pressable
@@ -303,6 +349,18 @@ const useStyles = themed(() =>
       flex: 1,
       minWidth: 0,
       gap: 2,
+    },
+    author: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    authorName: {
+      flexShrink: 1,
+    },
+    generateBody: {
+      padding: space.s3,
+      gap: space.s2,
     },
     checkHit: {
       padding: space.s1,

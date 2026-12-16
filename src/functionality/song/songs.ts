@@ -3,6 +3,7 @@ import { onProjectDeleted } from '@/functionality/project/projects';
 import {
   attachSong as apiAttachSong,
   detachSong as apiDetachSong,
+  generateSong as apiGenerateSong,
   getSong,
   listLibrarySongs,
   listProjectSongs,
@@ -36,8 +37,8 @@ let library: SongsState = EMPTY;
 let libraryInFlight: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
-const projectCache = (projectId: ProjectId) => `songs-v3-${projectId}`;
-const libraryCache = 'songs-library-v3';
+const projectCache = (projectId: ProjectId) => `songs-v4-${projectId}`;
+const libraryCache = 'songs-library-v4';
 
 export const projectSongsState = (projectId: ProjectId): SongsState =>
   projectStates.get(projectId) ?? EMPTY;
@@ -169,6 +170,15 @@ export async function attachProjectSong(projectId: ProjectId, songId: SongId): P
 export async function detachProjectSong(projectId: ProjectId, songId: SongId): Promise<void> {
   await apiDetachSong(requireToken(), projectId, songId);
   await loadProjectSongs(projectId, true);
+}
+
+export async function generateProjectSong(
+  projectId: ProjectId,
+  input: { seconds: number; prompt: string | null; payFrom: 'project' | 'user' },
+): Promise<Song> {
+  const song = await apiGenerateSong(requireToken(), projectId, input);
+  await loadProjectSongs(projectId, true);
+  return song;
 }
 
 export async function songUrl(songId: SongId): Promise<string> {

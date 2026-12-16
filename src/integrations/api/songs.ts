@@ -4,7 +4,7 @@ import type { MediaId, ProjectId, SongId } from '@/types/id';
 
 import { query, request } from './client';
 import { toPage, toSong, toSongWithUrl } from './map';
-import type { OffsetPageWire, SongWire, SongWithUrlWire } from './wire';
+import type { GenerateSongWire, OffsetPageWire, SongWire, SongWithUrlWire } from './wire';
 
 export function listLibrarySongs(
   token: string,
@@ -50,6 +50,18 @@ export function createSong(
     body: input,
     token,
   }).then(toSong);
+}
+
+export function generateSong(
+  token: string,
+  projectId: ProjectId,
+  input: { seconds: number; prompt: string | null; payFrom: 'project' | 'user' },
+): Promise<Song> {
+  return request<GenerateSongWire>(`/v1/projects/${projectId}/songs/generate`, {
+    method: 'POST',
+    body: input,
+    token,
+  }).then((wire) => toSong(wire.song));
 }
 
 export function createOwnSong(
