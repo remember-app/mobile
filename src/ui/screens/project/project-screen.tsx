@@ -29,6 +29,7 @@ import {
   saveItemsToPhone,
   shareItem,
   shareText,
+  uploadSessionOf,
 } from '@/functionality';
 import { canCreateMontage, displayName, itemDate } from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
@@ -115,6 +116,8 @@ export default function ProjectScreen() {
     [uploads.items, projectId],
   );
   const failed = useMemo(() => pending.filter((upload) => upload.status === 'failed'), [pending]);
+  // Счёт текущей загрузки: пока он есть, главная кнопка показывает её ход и не нажимается.
+  const uploadProgress = uploadSessionOf(projectId);
 
   const visibleItems = useMemo(() => filterItems(gallery.items, filters), [filters, gallery.items]);
 
@@ -160,6 +163,7 @@ export default function ProjectScreen() {
         upload: {
           progress: progress.total > 0 ? progress.done / progress.total : 0,
           failed: upload.status === 'failed',
+          onCancel: () => removeUpload(upload.localId),
         },
         capturedAt: upload.capturedAt ? new Date(upload.capturedAt) : null,
       } satisfies Photo;
@@ -341,7 +345,15 @@ export default function ProjectScreen() {
           hud={{
             primary: {
               kind: 'single',
-              label: canCreate ? t('montage.create') : t('project.add'),
+              label: uploadProgress
+                ? t('project.uploadedOf', {
+                    done: uploadProgress.done,
+                    total: uploadProgress.total,
+                  })
+                : canCreate
+                  ? t('montage.create')
+                  : t('project.add'),
+              disabled: uploadProgress !== null,
               onPress: canCreate ? create : pick,
             },
             rightButtons: 3,

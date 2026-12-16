@@ -1,5 +1,6 @@
 import type { ImageSource } from 'expo-image';
-import { Check, CircleX, Star } from 'lucide-react-native';
+import { Check, CircleX, Star, X } from 'lucide-react-native';
+import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { CircularProgress } from '@/ui/kit/display/circular-progress';
 import { Avatar } from '@/ui/kit/primitives/avatar';
@@ -11,6 +12,7 @@ import { LabelMark } from '../common/label';
 export type TileUpload = {
   progress: number;
   failed: boolean;
+  onCancel?: () => void;
 };
 
 type Props = {
@@ -51,7 +53,9 @@ export function PhotoTile({
   onSelect,
 }: Props) {
   const theme = useTheme();
+  const { t } = useTranslation();
   const chosen = selected === true;
+  const cancellable = upload !== undefined && upload.onCancel !== undefined;
   return (
     <Pressable onPress={onPress} style={styles.tile}>
       {source ? (
@@ -126,6 +130,17 @@ export function PhotoTile({
           </View>
         </View>
       ) : null}
+      {cancellable ? (
+        <Pressable
+          onPress={upload?.onCancel}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={t('action.cancel')}
+          style={styles.cancel}
+        >
+          {upload?.failed ? null : <X size={13} color={theme.color.onFill} strokeWidth={2.8} />}
+        </Pressable>
+      ) : null}
       {labelColors && labelColors.length > 0 ? (
         <View style={styles.labels} pointerEvents="none">
           {labelColors.slice(0, 4).map((tint, at) => (
@@ -188,6 +203,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  cancel: {
+    position: 'absolute',
+    top: '50%',
+    left: '50%',
+    width: 44,
+    height: 44,
+    marginTop: -22,
+    marginLeft: -22,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   check: {
     position: 'absolute',

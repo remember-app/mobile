@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Alert, Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  beginUploadSession,
   type DeviceAsset,
   type DeviceCollection,
   deviceMediaAllowed,
@@ -15,6 +16,7 @@ import {
   refreshGalleryAll,
   resolveDeviceAsset,
   setContribution,
+  settleUploadSession,
 } from '@/functionality';
 import { fileDigest } from '@/integrations/files/parts';
 import type { ProjectId } from '@/types/id';
@@ -37,7 +39,12 @@ import { radius, space, useTheme } from '@/ui/theme';
 
 const PAGE = 60;
 const SKELETON = 24;
-const PREPARE_BATCH = 3;
+
+type Prepared = {
+  assetId: string;
+  fingerprint: string | null;
+  file: Parameters<typeof enqueueUploads>[0][number];
+};
 
 const COLLECTIONS = [
   'all',
@@ -74,8 +81,8 @@ export default function PickScreen() {
   const loadingRange = useRef(false);
   const selection = useGallerySelection<string>();
   const { filters, setFilters } = useGalleryFilters();
-  const [duplicates, setDuplicates] = useState<Set<string>>(new Set());
-  const [checking, setChecking] = useState(false);
+  // Двойное нажатие не должно добавить набор дважды, хотя экран уже закрывается.
+  const busy = useRef(false);
   const [datesOnly, setDatesOnly] = useState(false);
   const allSelected = useRef(false);
   const [selecting, setSelecting] = useState(true);
@@ -90,8 +97,6 @@ export default function PickScreen() {
   useEffect(() => {
     if (preview === null) setClosingPreview(false);
   }, [preview]);
-  const [preparing, setPreparing] = useState<{ done: number; total: number } | null>(null);
-  const [slow, setSlow] = useState(false);
   const [storageWarning, setStorageWarning] = useState(0);
   const selectedRef = useRef<ReadonlySet<string>>(selection.ids);
   selectedRef.current = selection.ids;
@@ -209,22 +214,12 @@ export default function PickScreen() {
   );
 
   useEffect(() => {
-    if (!checking) {
-      setSlow(false);
-      return;
-    }
-    const timer = setTimeout(() => setSlow(true), 1500);
-    return () => clearTimeout(timer);
-  }, [checking]);
-
-  useEffect(() => {
     if (storageWarning === 0) return;
     const timer = setTimeout(() => setStorageWarning(0), 4000);
     return () => clearTimeout(timer);
   }, [storageWarning]);
 
   const toggle = (asset: DeviceAsset) => {
-    setDuplicates(new Set());
     if (selectedRef.current.has(asset.id)) {
       selection.deselect(asset.id);
       return;
@@ -282,15 +277,13 @@ export default function PickScreen() {
     setSelecting(true);
     const picked = ordered.filter(inDates);
     selection.replace(picked.map((asset) => asset.id));
-    setDuplicates(new Set());
     if (picked.length > 0) {
       requestAnimationFrame(() => measureTile.current?.(0, () => undefined));
     }
   };
 
-  const finishUpload = (auto: boolean) => {
+  const askContribution = (auto: boolean) => {
     const projectId = id as ProjectId;
-    goBack(router);
     if (auto) {
       void setContribution(projectId, 'done').catch(() => undefined);
       return;
@@ -308,7 +301,8 @@ export default function PickScreen() {
   };
 
   const confirm = async () => {
-    if (selection.ids.size === 0 || !id || checking) return;
+    if (selection.ids.size === 0 || !id || busy.current) return;
+    busy.current = true;
     const projectId = id as ProjectId;
     const byId = new Map(assets.map((asset) => [asset.id, asset]));
     // Отправляем от старых к новым: к моменту, когда дойдёт очередь, новые кадры не повиснут
@@ -318,95 +312,121 @@ export default function PickScreen() {
       .sort(
         (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime(),
       );
-    setChecking(true);
-    setPreparing({ done: 0, total: chosen.length });
+    // Счёт начинается с числа выбранных; уменьшится, только если что-то не пойдёт в отправку.
+    beginUploadSession(projectId, chosen.length);
+    // Сразу возвращаем в галерею: файлы появляются там с прогрессом по мере разбора.
+    goBack(router);
     try {
+      // Что уже лежит в воспоминании — узнаём один раз: без этого дубль не отличить.
       const items = await refreshGalleryAll(projectId);
       const known = new Set(
         items.map((item) => item.media.fingerprint).filter((fingerprint) => fingerprint !== ''),
       );
       const knownSizes = new Set(items.map((item) => item.media.bytes));
-      const prepared: {
-        assetId: string;
-        fingerprint: string | null;
-        file: Parameters<typeof enqueueUploads>[0][number];
-      }[] = [];
-      for (let at = 0; at < chosen.length; at += PREPARE_BATCH) {
-        const batch = chosen.slice(at, at + PREPARE_BATCH);
-        const entries = await Promise.all(
-          batch.map(async (asset) => {
-            const local = await localOf(asset);
-            return {
-              assetId: asset.id,
-              fingerprint: knownSizes.has(local.sizeBytes) ? await fileDigest(local.uri) : null,
-              file: {
-                projectId,
-                uri: local.uri,
-                fileName: local.fileName,
-                kind: local.kind,
-                sizeBytes: local.sizeBytes,
-                capturedAt: local.capturedAt,
-                durationSeconds: local.durationSeconds,
-              },
-            };
-          }),
-        );
-        prepared.push(...entries);
-        setPreparing({ done: prepared.length, total: chosen.length });
-      }
-      const used = prepared.reduce((sum, entry) => sum + entry.file.sizeBytes, 0);
-      const limit = availableRef.current;
-      if (limit !== null && used > limit) {
-        setStorageWarning((value) => value + 1);
-        offerStorage(projectId, used - limit, (shared) => {
-          availableRef.current = (availableRef.current ?? 0) + shared;
-          void confirm();
+
+      let budget = availableRef.current;
+      let decision: 'skip' | 'upload' | null = null;
+      let asking = false;
+      let resolveDecision: (() => void) | null = null;
+      let decided: Promise<void> | null = null;
+      const held: Prepared[] = [];
+      const pendingDecision = (): Promise<void> | null => decided;
+
+      const enqueue = (entry: Prepared) =>
+        enqueueUploads([{ ...entry.file, fingerprint: entry.fingerprint }]);
+
+      // Ответ один на весь набор: и уже найденные дубли, и найденные позже идут по нему.
+      const settle = (choice: 'skip' | 'upload') => {
+        decision = choice;
+        asking = false;
+        const waiting = held.splice(0);
+        // ponytail: дубли не проходят проверку места — их всё равно отклонит сервер на финале.
+        if (choice === 'upload') for (const entry of waiting) enqueue(entry);
+        resolveDecision?.();
+        resolveDecision = null;
+      };
+
+      const askDuplicates = () => {
+        if (asking || decision !== null) return;
+        asking = true;
+        decided = new Promise<void>((resolve) => {
+          resolveDecision = resolve;
         });
-        return;
-      }
-      const dup = new Set(
-        prepared
-          .filter((entry) => entry.fingerprint !== null && known.has(entry.fingerprint))
-          .map((entry) => entry.assetId),
-      );
-      const upload = (entries: typeof prepared) =>
-        enqueueUploads(entries.map((entry) => ({ ...entry.file, fingerprint: entry.fingerprint })));
-      if (dup.size === 0) {
-        await upload(prepared);
-        finishUpload(allSelected.current);
-        return;
-      }
-      Alert.alert(t('picker.duplicatesTitle'), t('picker.duplicatesMessage', { count: dup.size }), [
-        {
-          text: t('picker.showDuplicates'),
-          onPress: () => setDuplicates(dup),
-        },
-        {
-          text: t('picker.excludeDuplicates'),
-          style: 'destructive',
-          onPress: async () => {
-            const rest = prepared.filter((entry) => !dup.has(entry.assetId));
-            selection.replace(selection.list.filter((assetId) => !dup.has(assetId)));
-            setDuplicates(new Set());
-            if (rest.length === 0) return;
-            await upload(rest);
-            finishUpload(allSelected.current);
+        Alert.alert(
+          t('picker.duplicatesTitle'),
+          t('picker.duplicatesMessage'),
+          [
+            {
+              text: t('picker.uploadAnyway'),
+              style: 'destructive',
+              onPress: () => settle('upload'),
+            },
+            { text: t('picker.excludeDuplicates'), style: 'cancel', onPress: () => settle('skip') },
+          ],
+          { cancelable: false },
+        );
+      };
+
+      const askShare = async (missing: number): Promise<number | null> => {
+        // Пока висит вопрос о дублях, вторую плашку не показываем.
+        const pending = pendingDecision();
+        if (pending) await pending;
+        return new Promise((resolve) => {
+          offerStorage(
+            projectId,
+            missing,
+            (shared) => resolve(shared),
+            () => resolve(null),
+          );
+        });
+      };
+
+      for (let at = 0; at < chosen.length; at += 1) {
+        const asset = chosen[at];
+        if (!asset) continue;
+        const local = await localOf(asset);
+        // Отпечаток считаем только у файлов, чей размер совпал с уже загруженным.
+        const fingerprint = knownSizes.has(local.sizeBytes) ? await fileDigest(local.uri) : null;
+        const entry: Prepared = {
+          assetId: asset.id,
+          fingerprint,
+          file: {
+            projectId,
+            uri: local.uri,
+            fileName: local.fileName,
+            kind: local.kind,
+            sizeBytes: local.sizeBytes,
+            capturedAt: local.capturedAt,
+            durationSeconds: local.durationSeconds,
           },
-        },
-        {
-          text: t('picker.uploadAnyway'),
-          onPress: async () => {
-            setDuplicates(new Set());
-            await upload(prepared);
-            finishUpload(allSelected.current);
-          },
-        },
-      ]);
+        };
+        if (fingerprint !== null && known.has(fingerprint) && decision !== 'upload') {
+          if (decision === null) {
+            held.push(entry);
+            askDuplicates();
+          }
+          continue;
+        }
+        if (budget !== null && entry.file.sizeBytes > budget) {
+          let missing = entry.file.sizeBytes - budget;
+          for (let rest = at + 1; rest < chosen.length; rest += 1) {
+            const next = chosen[rest];
+            if (next) missing += (await localOf(next)).sizeBytes;
+          }
+          const shared = await askShare(missing);
+          if (shared === null) break;
+          budget += shared;
+        }
+        if (budget !== null) budget -= entry.file.sizeBytes;
+        enqueue(entry);
+      }
+      const pending = pendingDecision();
+      if (pending) await pending;
+      settleUploadSession(projectId);
+      askContribution(allSelected.current);
     } catch {
+      settleUploadSession(projectId);
       Alert.alert(t('picker.checkFailed'));
-    } finally {
-      setChecking(false);
-      setPreparing(null);
     }
   };
 
@@ -427,22 +447,17 @@ export default function PickScreen() {
       visible.map((asset) => ({
         ...deviceTileOf(asset),
         selected: selection.has(asset.id),
-        accent: duplicates.has(asset.id),
       })),
-    [duplicates, selection, visible],
+    [selection, visible],
   );
 
   const viewerPhotos = useMemo(() => visible.map(deviceViewerOf), [visible]);
 
-  const actionLabel = checking
-    ? slow && preparing
-      ? t('picker.preparing', { done: preparing.done, total: preparing.total })
-      : t('picker.checking')
-    : selection.ids.size
-      ? t('picker.addCount', { count: selection.ids.size })
-      : datesOnly
-        ? t('picker.selectAll')
-        : t('picker.dates');
+  const actionLabel = selection.ids.size
+    ? t('picker.addCount', { count: selection.ids.size })
+    : datesOnly
+      ? t('picker.selectAll')
+      : t('picker.dates');
 
   const primaryPress = () => {
     if (selection.ids.size > 0) void confirm();
@@ -506,7 +521,6 @@ export default function PickScreen() {
                 primary: {
                   kind: 'single',
                   label: actionLabel,
-                  disabled: checking,
                   onPress: primaryPress,
                 },
                 keepPrimary: true,
@@ -565,7 +579,6 @@ export default function PickScreen() {
                 allSelected.current = false;
                 if (selection.ids.size > 0) selection.clear();
                 else if (datesOnly) setDatesOnly(false);
-                setDuplicates(new Set());
               }}
             />
           </BlurBar>
@@ -594,7 +607,6 @@ export default function PickScreen() {
                       closePreview();
                       selection.clear();
                       setDatesOnly(false);
-                      setDuplicates(new Set());
                     }}
                     style={styles.option}
                   >
