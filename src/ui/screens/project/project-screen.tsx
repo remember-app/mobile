@@ -233,7 +233,8 @@ export default function ProjectScreen() {
   const toggle = (id: string) => {
     selection.toggle(id);
   };
-  const duplicateIds = nearDuplicateExtras(visibleItems);
+  // Попарный перебор по всей галерее: считаем только при смене кадров, а не на каждом прогрессе.
+  const duplicateIds = useMemo(() => nearDuplicateExtras(visibleItems), [visibleItems]);
   const allSelected =
     gallery.items.length > 0 && gallery.items.every((item) => selection.has(item.id));
 
