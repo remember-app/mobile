@@ -3,6 +3,7 @@ import { Check, CircleX, Copy, Star, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { cachedUrl } from '@/integrations/files/media-cache';
 import { CircularProgress } from '@/ui/kit/display/circular-progress';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Image } from '@/ui/kit/primitives/image';
@@ -74,10 +75,13 @@ export function PhotoTile({
   // Быстрый предпросмотр фототеки приходит неготовым: в память его можно, на диск — нет,
   // иначе недогруженный кадр переживёт перезапуск и останется мыльным.
   const cachePolicy = sourceKey.startsWith('ph://') ? 'memory' : 'memory-disk';
-  const [loaded, setLoaded] = useState(false);
+  // Кадр из локального кэша показываем сразу: заготовка нужна только пока картинки нет.
+  const [loaded, setLoaded] = useState(
+    () => sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null,
+  );
   useEffect(() => {
-    setLoaded(false);
-  }, [id, sourceKey]);
+    setLoaded(sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null);
+  }, [group, sourceKey]);
   return (
     <Pressable onPress={onPress} style={styles.tile}>
       {source ? (
