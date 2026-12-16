@@ -3,14 +3,13 @@ import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { Text } from '@/ui/kit/primitives/text';
 import { space, useTheme } from '@/ui/theme';
 
 const HEIGHT = 168;
 const WIDTH = 32;
 const THUMB = 18;
 const MIN = 0;
-const MAX = 24;
+const MAX = 20;
 
 /** Вертикальный порог похожести: выше — больше кадров считается повтором. */
 export function DuplicateThreshold({
@@ -38,7 +37,6 @@ export function DuplicateThreshold({
   const fill = ((value - MIN) / (MAX - MIN)) * HEIGHT;
   return (
     <View style={[styles.wrap, { bottom }]}>
-      <Text role="figureSm">{value}</Text>
       <GestureDetector gesture={pan}>
         <View
           accessibilityRole="adjustable"
@@ -62,9 +60,6 @@ export function DuplicateThreshold({
           />
         </View>
       </GestureDetector>
-      <Text role="metaSm" tone="muted">
-        {t('project.duplicateThreshold')}
-      </Text>
     </View>
   );
 }
