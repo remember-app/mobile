@@ -210,7 +210,6 @@ export const en = {
     settings: 'Open settings',
     addCount: 'Add {{count}}',
     selectAll: "Select from the memory's dates",
-    storageExceeded: 'The selected files exceed the storage limit',
     checkFailed: 'Could not refresh the items',
     contributionTitle: 'Files added',
     contributionMessage: 'Will you add more, or is that everything?',

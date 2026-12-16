@@ -211,7 +211,6 @@ export const ru: typeof en = {
     settings: 'Открыть настройки',
     addCount: 'Добавить {{count}}',
     selectAll: 'Выбрать за даты воспоминания',
-    storageExceeded: 'Выбранные файлы превысят объём хранилища',
     checkFailed: 'Не удалось обновить список кадров',
     contributionTitle: 'Файлы добавлены',
     contributionMessage: 'Будете ещё добавлять или всё уже загружено?',

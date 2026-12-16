@@ -33,7 +33,6 @@ import type { Photo } from '@/ui/components/media/photo-grid';
 import { deviceTileOf, deviceViewerOf } from '@/ui/components/media/photo-item';
 import { useGallerySelection } from '@/ui/gallery-selection';
 import { useProjectCard, useUploads } from '@/ui/hooks';
-import { NoticeBanner } from '@/ui/kit/chrome/banner';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { BackButton, Button, IconButton } from '@/ui/kit/controls/button';
 import { Glass } from '@/ui/kit/primitives/glass';
@@ -107,15 +106,10 @@ export default function PickScreen() {
   useEffect(() => {
     if (preview === null) setClosingPreview(false);
   }, [preview]);
-  const [storageWarning, setStorageWarning] = useState(0);
-  const selectedRef = useRef<ReadonlySet<string>>(selection.ids);
-  selectedRef.current = selection.ids;
-  const sizes = useRef<Record<string, number>>({});
   const resolved = useRef(new Map<string, Awaited<ReturnType<typeof resolveDeviceAsset>>>());
   const resolving = useRef(
     new Map<string, Promise<Awaited<ReturnType<typeof resolveDeviceAsset>>>>(),
   );
-  const measureQueue = useRef<Promise<void>>(Promise.resolve());
   const reserved = uploads.items
     .filter((upload) => upload.projectId === (id as ProjectId))
     .reduce((sum, upload) => sum + upload.sizeBytes, 0);
@@ -203,52 +197,9 @@ export default function PickScreen() {
     return promise;
   }, []);
 
-  const measure = useCallback(
-    (asset: DeviceAsset) => {
-      measureQueue.current = measureQueue.current
-        .then(() => localOf(asset))
-        .then((local) => {
-          const next = { ...sizes.current, [asset.id]: local.sizeBytes };
-          sizes.current = next;
-          const total = [...selectedRef.current].reduce((sum, id) => sum + (next[id] ?? 0), 0);
-          const limit = availableRef.current;
-          if (limit !== null && total > limit) {
-            selection.deselect(asset.id);
-            setStorageWarning((value) => value + 1);
-          }
-        })
-        .catch(() => undefined);
-    },
-    [localOf],
-  );
-
-  useEffect(() => {
-    if (storageWarning === 0) return;
-    const timer = setTimeout(() => setStorageWarning(0), 4000);
-    return () => clearTimeout(timer);
-  }, [storageWarning]);
-
   const toggle = (asset: DeviceAsset) => {
-    if (selectedRef.current.has(asset.id)) {
-      selection.deselect(asset.id);
-      return;
-    }
-    const known = sizes.current[asset.id];
-    const limit = availableRef.current;
-    if (known !== undefined && limit !== null) {
-      const total = [...selectedRef.current].reduce((sum, id) => sum + (sizes.current[id] ?? 0), 0);
-      if (total + known > limit) {
-        setStorageWarning((value) => value + 1);
-        offerStorage(id as ProjectId, total + known - limit, (shared) => {
-          availableRef.current = (availableRef.current ?? 0) + shared;
-          selection.select(asset.id);
-          measure(asset);
-        });
-        return;
-      }
-    }
-    selection.select(asset.id);
-    if (known === undefined) measure(asset);
+    if (selection.has(asset.id)) selection.deselect(asset.id);
+    else selection.select(asset.id);
   };
 
   const loadRange = async () => {
@@ -595,9 +546,6 @@ export default function PickScreen() {
               }}
             />
           </BlurBar>
-          {storageWarning > 0 ? (
-            <NoticeBanner top={insets.top + 60} text={t('picker.storageExceeded')} />
-          ) : null}
           {menu ? (
             <>
               <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenu(false)} />
