@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { Clapperboard, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 
 import { movieOfMontage } from '@/models';
@@ -13,12 +13,14 @@ import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { radius, space, useTheme } from '@/ui/theme';
 
 import { MontageCard, openMontage } from '../montage/montage-card';
+import { NotificationCard, type ProjectNotification } from './project-notifications';
 
 export function ProjectHeader({
   projectId,
   title,
   card,
   progress,
+  notifications,
   onBack,
   onMembers,
 }: {
@@ -26,6 +28,7 @@ export function ProjectHeader({
   title: string;
   card: number;
   progress: SharedValue<number>;
+  notifications: ProjectNotification[];
   onBack: () => void;
   onMembers: () => void;
 }) {
@@ -35,7 +38,7 @@ export function ProjectHeader({
   const montages = useMontages(projectId);
   const movies = useMovies(projectId);
   const shown = montages.items.slice(0, 3);
-  const hasShown = shown.length > 0;
+  const hasContent = notifications.length > 0 || shown.length > 0;
   const [full, setFull] = useState(0);
   const [head, setHead] = useState(0);
   const side = space.s4 + 44 + space.s3;
@@ -46,7 +49,7 @@ export function ProjectHeader({
 
   const capsule = useAnimatedStyle(() => {
     const p = progress.value;
-    if (!hasShown) {
+    if (!hasContent) {
       return {
         width: collapsed,
         height: 44,
@@ -70,7 +73,7 @@ export function ProjectHeader({
     };
   });
   const ringLook = useAnimatedStyle(() => {
-    if (!hasShown) return { opacity: 1, transform: [{ scale: 1 }] };
+    if (!hasContent) return { opacity: 1, transform: [{ scale: 1 }] };
     return { opacity: progress.value, transform: [{ scale: progress.value }] };
   });
 
@@ -96,7 +99,27 @@ export function ProjectHeader({
             maxWidth={widest || undefined}
           />
         </Pressable>
-        {shown.length > 0 ? (
+        {notifications.length > 0 ? (
+          <Animated.View style={[styles.strip, strip]}>
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              style={{ width: Math.max(0, expanded - 2) }}
+            >
+              {notifications.map((notification, at) => (
+                <NotificationCard
+                  key={notification.id}
+                  notification={notification}
+                  width={Math.max(0, expanded - 2)}
+                  height={card}
+                  index={at}
+                  count={notifications.length}
+                />
+              ))}
+            </ScrollView>
+          </Animated.View>
+        ) : shown.length > 0 ? (
           <Animated.View style={[styles.strip, strip]}>
             <View style={styles.row}>
               {shown.map((montage) => {

@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Check, CopySlash } from 'lucide-react-native';
+import { Check, CircleX, CopySlash } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -49,6 +49,7 @@ import { useMediaInfo } from '@/ui/components/media/info/media-info';
 import type { Photo } from '@/ui/components/media/photo-grid';
 import { tileOf } from '@/ui/components/media/photo-item';
 import { ProjectHeader } from '@/ui/components/project/project-header';
+import type { ProjectNotification } from '@/ui/components/project/project-notifications';
 import { confirmAction } from '@/ui/confirm';
 import { duration } from '@/ui/format';
 import { useGalleryMedia } from '@/ui/gallery-media';
@@ -65,7 +66,6 @@ import {
   useUploads,
 } from '@/ui/hooks';
 import { ScreenLogoButton } from '@/ui/kit/chrome/backdrop';
-import { NoticeBanner } from '@/ui/kit/chrome/banner';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { IconButton } from '@/ui/kit/controls/button';
 import { Missing } from '@/ui/screens/chrome';
@@ -245,7 +245,68 @@ export default function ProjectScreen() {
     photos.length === 0 &&
     Math.max(project?.itemCount ?? 0, gallery.items.length) === 0;
   const banner = montages.items.length > 0;
-  const top = insets.top + space.s2 + 44 + (banner ? card + space.s2 * 2 + 2 : 0) + space.s2;
+  // Одно место для всех уведомлений: они живут внутри верхней плашки, а не отдельной полосой.
+  const notifications = useMemo<ProjectNotification[]>(() => {
+    const list: ProjectNotification[] = [];
+    const duplicateCount = duplicates.length + suspected.length;
+    if (duplicateCount > 0) {
+      list.push({
+        id: 'duplicates',
+        tone: 'accent',
+        icon: CopySlash,
+        title: t('project.duplicatesSkipped', { count: duplicateCount }),
+        text: t('project.duplicatesText'),
+        actions: [
+          {
+            label: t('project.keepDuplicates'),
+            primary: true,
+            onPress: () => {
+              void (async () => {
+                for (const skip of [...duplicates]) {
+                  const itemId = await acceptDuplicate(skip.uploadId);
+                  if (itemId) await loadItem(projectId, itemId);
+                }
+              })();
+              for (const item of suspected) sendSuspected(item.localId);
+            },
+          },
+          {
+            label: t('project.hideDuplicates'),
+            onPress: () => {
+              for (const skip of duplicates) dismissDuplicate(skip.uploadId);
+              for (const item of suspected) void removeUpload(item.localId);
+            },
+          },
+        ],
+      });
+    }
+    if (failed.length > 0) {
+      list.push({
+        id: 'failed',
+        tone: 'danger',
+        icon: CircleX,
+        title: t('project.uploadsFailed', { count: failed.length }),
+        text: t('project.uploadsFailedText'),
+        actions: [
+          {
+            label: t('project.retryUploads'),
+            primary: true,
+            onPress: () => {
+              for (const upload of failed) retryUpload(upload.localId);
+            },
+          },
+          {
+            label: t('project.cancelUploads'),
+            onPress: () => void removeProjectUploads(projectId),
+          },
+        ],
+      });
+    }
+    return list;
+  }, [duplicates, failed, projectId, suspected, t]);
+  const expandedHeader = banner || notifications.length > 0;
+  const top =
+    insets.top + space.s2 + 44 + (expandedHeader ? card + space.s2 * 2 + 2 : 0) + space.s2;
   const edge = insets.top + space.s2 + 44 + space.s2;
   const bottom = insets.bottom + 76;
   const toggle = (id: string) => {
@@ -444,58 +505,13 @@ export default function ProjectScreen() {
                   title={title}
                   card={card}
                   progress={chrome}
+                  notifications={notifications}
                   onBack={() => goBack(router)}
                   onMembers={() =>
                     router.navigate({ pathname: '/project/[id]/info', params: { id: projectId } })
                   }
                 />
               </BlurBar>
-              {duplicates.length + suspected.length > 0 ? (
-                <NoticeBanner
-                  top={top}
-                  text={t('project.duplicatesSkipped', {
-                    count: duplicates.length + suspected.length,
-                  })}
-                  actions={[
-                    {
-                      label: t('project.keepDuplicates'),
-                      onPress: () => {
-                        void (async () => {
-                          for (const skip of [...duplicates]) {
-                            const itemId = await acceptDuplicate(skip.uploadId);
-                            if (itemId) await loadItem(projectId, itemId);
-                          }
-                        })();
-                        for (const item of suspected) sendSuspected(item.localId);
-                      },
-                    },
-                    {
-                      label: t('project.hideDuplicates'),
-                      onPress: () => {
-                        for (const skip of duplicates) dismissDuplicate(skip.uploadId);
-                        for (const item of suspected) void removeUpload(item.localId);
-                      },
-                    },
-                  ]}
-                />
-              ) : failed.length > 2 ? (
-                <NoticeBanner
-                  top={top}
-                  text={t('project.uploadsFailed', { count: failed.length })}
-                  actions={[
-                    {
-                      label: t('project.cancelUploads'),
-                      onPress: () => void removeProjectUploads(projectId),
-                    },
-                    {
-                      label: t('project.retryUploads'),
-                      onPress: () => {
-                        for (const upload of failed) retryUpload(upload.localId);
-                      },
-                    },
-                  ]}
-                />
-              ) : null}
               {selecting ? (
                 <SelectionBar top={insets.top + 52} selectedCount={selection.ids.size} />
               ) : null}
