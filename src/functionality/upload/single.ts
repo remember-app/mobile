@@ -20,7 +20,7 @@ export async function uploadFileOnce(
     const url = plan.parts[number - 1];
     if (!url) throw new Error(`no link for part ${number}`);
     const start = (number - 1) * plan.partBytes;
-    const bytes = readFilePart(uri, {
+    const bytes = await readFilePart(uri, {
       start,
       length: Math.min(plan.partBytes, size - start),
     });

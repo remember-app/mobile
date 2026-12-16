@@ -61,13 +61,13 @@ export async function uploadDeviceAssets(
       durationSeconds: local.durationSeconds,
     });
   }
-  await enqueueUploads(files);
+  enqueueUploads(files);
   return files.length;
 }
 
 export async function uploadAudioFiles(): Promise<number> {
   const picked = await pickFiles();
-  await enqueueUploads(
+  enqueueUploads(
     picked.map((file) => ({
       projectId: null,
       uri: file.uri,

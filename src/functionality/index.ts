@@ -259,6 +259,7 @@ export {
   uploadDeviceAssets,
 } from './upload/picker';
 export {
+  beginUploadSession,
   clearUploads,
   enqueueUploads,
   localPlaybackOf,
@@ -270,8 +271,10 @@ export {
   removeProjectUploads,
   removeUpload,
   retryUpload,
+  settleUploadSession,
   subscribeUploads,
   type UploadsState,
+  uploadSessionOf,
   uploadsState,
 } from './upload/queue';
 export { uploadFileOnce } from './upload/single';

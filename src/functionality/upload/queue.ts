@@ -9,20 +9,47 @@ import { putPart } from '@/integrations/storage/upload';
 import type { MediaKind, UploadComplete, UploadedPart, UploadPlan } from '@/models';
 import type { ProjectId, ProjectItemId, UploadId } from '@/types/id';
 
-const MAX_PARALLEL = 3;
+import { limiter, runParts, runPool } from './pool';
 
-async function runPool<T>(
-  next: () => T | undefined,
-  run: (item: T) => Promise<void>,
-): Promise<void> {
-  const worker = async () => {
-    for (;;) {
-      const item = next();
-      if (item === undefined) return;
-      await run(item);
-    }
-  };
-  await Promise.all(Array.from({ length: MAX_PARALLEL }, worker));
+/** Файлов, которые готовятся и отправляются одновременно. */
+const MAX_FILES = 6;
+/** Частей в полёте на всю очередь: столько восьмимегабайтных кусков держим в памяти. */
+const MAX_TRANSFERS = 6;
+/** Частей одного файла одновременно. */
+const PARTS_PER_FILE = 3;
+/** Копирований в хранилище приложения одновременно — упор в диск, а не в сеть. */
+const MAX_COPIES = 3;
+
+const transfer = limiter(MAX_TRANSFERS);
+const copy = limiter(MAX_COPIES);
+
+/** Отменённые во время отправки: работник доиграет текущий шаг и свернётся. */
+const cancelled = new Set<string>();
+
+type UploadSession = { done: number; total: number };
+const sessions = new Map<ProjectId, UploadSession>();
+
+/** Сколько файлов текущей загрузки уже дошло до сервера — для счёта на главной кнопке. */
+export function uploadSessionOf(projectId: ProjectId): UploadSession | null {
+  return sessions.get(projectId) ?? null;
+}
+
+/** Набор объявлен целиком в момент добавления: счёт начинается с числа выбранных файлов. */
+export function beginUploadSession(projectId: ProjectId, total: number): void {
+  const session = sessions.get(projectId);
+  if (session) session.total += total;
+  else sessions.set(projectId, { done: 0, total });
+  emit({ ...state });
+}
+
+/** После разбора набора счёт равен тому, что осталось отправить, плюс уже отправленное. */
+export function settleUploadSession(projectId: ProjectId): void {
+  const session = sessions.get(projectId);
+  if (!session) return;
+  const pending = state.items.filter((item) => item.projectId === projectId).length;
+  if (pending === 0) sessions.delete(projectId);
+  else session.total = session.done + pending;
+  emit({ ...state });
 }
 
 type UploadFile = {
@@ -35,6 +62,7 @@ type UploadFile = {
 export type QueuedUpload = {
   localId: string;
   projectId: ProjectId | null;
+  /** До подготовки — файл в медиатеке, после — его копия в хранилище приложения. */
   uri: string;
   posterUri: string | null;
   fileName: string;
@@ -48,6 +76,7 @@ export type QueuedUpload = {
   uploadId: UploadId | null;
   partBytes: number | null;
   parts: Record<number, string>;
+  staged: boolean;
   status: 'waiting' | 'sending' | 'failed';
   error: string | null;
 };
@@ -93,6 +122,21 @@ async function stage(file: UploadFile, localId: string) {
   }
 }
 
+/** Копирует файл к себе — но уже в момент отправки, а не до того, как очередь показалась экрану. */
+async function prepareFile(item: QueuedUpload): Promise<QueuedUpload> {
+  if (item.staged) return item;
+  return copy(async () => {
+    const staged = await stage(item, item.localId);
+    const patch: Partial<QueuedUpload> = {
+      uri: staged.uri,
+      posterUri: staged.posterUri ?? item.posterUri,
+      staged: true,
+    };
+    update(item.localId, patch);
+    return { ...item, ...patch };
+  });
+}
+
 export const uploadsState = (): UploadsState => state;
 
 export const subscribeUploads = (listener: () => void): (() => void) => {
@@ -130,46 +174,40 @@ function update(localId: string, patch: Partial<QueuedUpload>): void {
 export function clearUploads(): void {
   localPreviews.clear();
   localPlaybacks.clear();
+  sessions.clear();
   emit({ items: [], sending: false });
 }
 
-export async function enqueueUploads(
+export function enqueueUploads(
   files: (UploadFile & {
     sizeBytes: number;
     capturedAt?: string | null;
     durationSeconds?: number | null;
     fingerprint?: string | null;
   })[],
-): Promise<QueuedUpload[]> {
-  const added: QueuedUpload[] = new Array(files.length);
-  let cursor = 0;
-  await runPool(
-    () => (cursor < files.length ? cursor++ : undefined),
-    async (at) => {
-      const file = files[at];
-      if (!file) return;
-      const localId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const staged = await stage(file, localId);
-      added[at] = {
-        localId,
-        projectId: file.projectId,
-        uri: staged.uri,
-        posterUri: staged.posterUri,
-        fileName: file.fileName,
-        kind: file.kind,
-        sizeBytes: file.sizeBytes,
-        capturedAt: file.capturedAt ?? null,
-        durationSeconds: file.durationSeconds ?? null,
-        fingerprint: file.fingerprint ?? null,
-        itemId: null,
-        uploadId: null,
-        partBytes: null,
-        parts: {},
-        status: 'waiting',
-        error: null,
-      };
-    },
-  );
+): QueuedUpload[] {
+  const added = files.map((file): QueuedUpload => {
+    const localId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    return {
+      localId,
+      projectId: file.projectId,
+      uri: file.uri,
+      posterUri: file.kind === 'photo' ? file.uri : null,
+      fileName: file.fileName,
+      kind: file.kind,
+      sizeBytes: file.sizeBytes,
+      capturedAt: file.capturedAt ?? null,
+      durationSeconds: file.durationSeconds ?? null,
+      fingerprint: file.fingerprint ?? null,
+      itemId: null,
+      uploadId: null,
+      partBytes: null,
+      parts: {},
+      staged: false,
+      status: 'waiting',
+      error: null,
+    };
+  });
   emit({ ...state, items: [...state.items, ...added] });
   void pump();
   return added;
@@ -191,32 +229,48 @@ export function retryUpload(localId: string): void {
   void pump();
 }
 
-export async function removeUpload(localId: string): Promise<void> {
+export function removeUpload(localId: string): void {
   const item = state.items.find((candidate) => candidate.localId === localId);
   if (!item) return;
-  const token = currentToken();
-  if (token && item.uploadId)
-    await cancelUpload(token, item.projectId, item.uploadId, true).catch(() => undefined);
+  if (item.status === 'sending') cancelled.add(localId);
   if (item.itemId) {
     localPreviews.delete(item.itemId);
     localPlaybacks.delete(item.itemId);
   }
-  emit({ ...state, items: state.items.filter((candidate) => candidate.localId !== localId) });
+  const remaining = state.items.filter((candidate) => candidate.localId !== localId);
+  if (item.projectId !== null) {
+    const session = sessions.get(item.projectId);
+    if (session) session.total = Math.max(session.done, session.total - 1);
+    if (!remaining.some((candidate) => candidate.projectId === item.projectId)) {
+      sessions.delete(item.projectId);
+    }
+  }
+  emit({ ...state, items: remaining });
+  const token = currentToken();
+  if (token && item.uploadId) {
+    void cancelUpload(token, item.projectId, item.uploadId, true).catch(() => undefined);
+  }
 }
 
 export async function removeProjectUploads(projectId: ProjectId): Promise<void> {
   const token = currentToken();
   const targets = state.items.filter((item) => item.projectId === projectId);
   for (const item of targets) {
-    if (token && item.uploadId) {
-      await cancelUpload(token, item.projectId, item.uploadId, true).catch(() => undefined);
-    }
+    if (item.status === 'sending') cancelled.add(item.localId);
     if (item.itemId) {
       localPreviews.delete(item.itemId);
       localPlaybacks.delete(item.itemId);
     }
   }
+  sessions.delete(projectId);
   emit({ ...state, items: state.items.filter((item) => item.projectId !== projectId) });
+  await Promise.all(
+    targets.map((item) =>
+      token && item.uploadId
+        ? cancelUpload(token, item.projectId, item.uploadId, true).catch(() => undefined)
+        : Promise.resolve(),
+    ),
+  );
 }
 
 export function progressOf(item: QueuedUpload): { done: number; total: number } {
@@ -236,8 +290,8 @@ export async function pump(): Promise<void> {
       async (item) => {
         inFlight.add(item.localId);
         try {
-          const done = await send(item, token);
-          if (done) await finish(item, done);
+          const sent = await send(item, token);
+          if (sent) await finish(sent.item, sent.done);
         } catch (error) {
           update(item.localId, {
             status: 'failed',
@@ -245,11 +299,15 @@ export async function pump(): Promise<void> {
           });
         } finally {
           inFlight.delete(item.localId);
+          cancelled.delete(item.localId);
         }
       },
+      MAX_FILES,
     );
   } finally {
     emit({ ...state, sending: false });
+    // Пока пул дорабатывал последние файлы, могли поставить новые.
+    if (state.items.some((item) => item.status === 'waiting')) void pump();
   }
 }
 
@@ -284,41 +342,82 @@ async function planFor(item: QueuedUpload, token: string): Promise<UploadPlan> {
   return plan;
 }
 
-async function send(item: QueuedUpload, token: string): Promise<UploadComplete | null> {
-  let plan: UploadPlan = await planFor(item, token);
+/** Части одного файла записываются из нескольких работников — сводим их к последнему состоянию. */
+function addPart(localId: string, number: number, etag: string): void {
+  emit({
+    ...state,
+    items: state.items.map((item) =>
+      item.localId === localId
+        ? { ...item, parts: { ...item.parts, [number]: etag }, error: null }
+        : item,
+    ),
+  });
+}
+
+type Sent = { item: QueuedUpload; done: UploadComplete };
+
+async function send(item: QueuedUpload, token: string): Promise<Sent | null> {
+  // Статус меняем до первого ожидания: отмена должна видеть, что файл уже взят в работу.
+  update(item.localId, { status: 'sending' });
+  if (cancelled.has(item.localId)) return null;
+  const file = await prepareFile(item);
+  if (cancelled.has(item.localId)) return null;
+  if (!state.items.some((candidate) => candidate.localId === file.localId)) return null;
+  let plan: UploadPlan = await planFor(file, token);
+  if (cancelled.has(file.localId)) {
+    void cancelUpload(token, file.projectId, plan.id, true).catch(() => undefined);
+    return null;
+  }
   const partBytes = plan.partBytes;
-  const total = Math.ceil(item.sizeBytes / partBytes);
-  for (let number = 1; number <= total; number += 1) {
-    const known = state.items.find((candidate) => candidate.localId === item.localId);
-    if (known?.parts[number] !== undefined) continue;
-    const range = rangeOf(item.sizeBytes, partBytes, number);
-    const perform = async (): Promise<string> => {
-      const url = plan.parts[number - 1];
-      if (!url) throw new Error(`no link for part ${number}`);
-      return putPart(url, readFilePart(item.uri, range));
-    };
+  const total = Math.ceil(file.sizeBytes / partBytes);
+
+  const sendPart = async (number: number): Promise<void> => {
+    if (cancelled.has(file.localId)) return;
+    const known = state.items.find((candidate) => candidate.localId === file.localId);
+    if (!known || known.parts[number] !== undefined) return;
+    const range = rangeOf(file.sizeBytes, partBytes, number);
+    const perform = () =>
+      transfer(async () => {
+        const url = plan.parts[number - 1];
+        if (!url) throw new Error(`no link for part ${number}`);
+        return putPart(url, await readFilePart(file.uri, range));
+      });
     let etag: string;
     try {
       etag = await perform();
     } catch {
-      plan = await planFor(item, token);
-      if (plan.partBytes !== partBytes) throw new Error('part size changed');
+      // Ссылки живут час: переписываем их у той же загрузки, а не начинаем новую.
+      const latest = state.items.find((candidate) => candidate.localId === file.localId);
+      if (!latest) throw new Error('upload was removed');
+      const next = await planFor(latest, token);
+      if (next.partBytes !== partBytes) throw new Error('part size changed');
+      plan = next;
       etag = await perform();
     }
-    const current = state.items.find((candidate) => candidate.localId === item.localId);
-    if (!current) return null;
-    update(item.localId, { parts: { ...current.parts, [number]: etag }, error: null });
+    addPart(file.localId, number, etag);
+  };
+
+  const failure = await runParts(total, PARTS_PER_FILE, sendPart);
+  if (failure !== null) throw failure;
+  if (cancelled.has(file.localId)) {
+    void cancelUpload(token, file.projectId, plan.id, true).catch(() => undefined);
+    return null;
   }
-  const current = state.items.find((candidate) => candidate.localId === item.localId);
+
+  const current = state.items.find((candidate) => candidate.localId === file.localId);
   if (!current) return null;
   const parts: UploadedPart[] = Object.entries(current.parts).map(([number, etag]) => ({
     part_number: Number(number),
     etag,
   }));
-  return completeUpload(token, item.projectId, plan.id, parts);
+  return { item: file, done: await completeUpload(token, file.projectId, plan.id, parts) };
 }
 
 async function finish(item: QueuedUpload, done: UploadComplete): Promise<void> {
+  if (item.projectId !== null) {
+    const session = sessions.get(item.projectId);
+    if (session) session.done += 1;
+  }
   update(item.localId, { itemId: done.itemId });
   if (done.itemId !== null) {
     if (item.posterUri) localPreviews.set(done.itemId, item.posterUri);
@@ -329,7 +428,14 @@ async function finish(item: QueuedUpload, done: UploadComplete): Promise<void> {
   await Promise.allSettled(
     [...completed].map((listener) => listener(done, item.projectId, item.localId)),
   );
-  emit({ ...state, items: state.items.filter((candidate) => candidate.localId !== item.localId) });
+  const remaining = state.items.filter((candidate) => candidate.localId !== item.localId);
+  if (
+    item.projectId !== null &&
+    !remaining.some((candidate) => candidate.projectId === item.projectId)
+  ) {
+    sessions.delete(item.projectId);
+  }
+  emit({ ...state, items: remaining });
 }
 
 onSignOut(clearUploads);

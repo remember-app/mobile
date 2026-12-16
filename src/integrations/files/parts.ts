@@ -14,12 +14,12 @@ export async function fileDigest(uri: string): Promise<string | null> {
   }
 }
 
-export function readFilePart(uri: string, part: FilePart): Uint8Array<ArrayBuffer> {
+export async function readFilePart(uri: string, part: FilePart): Promise<Uint8Array<ArrayBuffer>> {
   const source = new File(uri);
   const handle = source.open(FileMode.ReadOnly);
   try {
     handle.offset = part.start;
-    return handle.readBytesSync(part.length);
+    return await handle.readBytes(part.length);
   } finally {
     handle.close();
   }
