@@ -146,6 +146,13 @@ export default function ProjectScreen() {
   // поэтому место не меняется ни по ходу отправки, ни после неё.
   const photos = useMemo<Photo[]>(() => {
     const labelColors = new Map(labels.labels.map((label) => [label.id, label.color]));
+    // В режиме поиска повторов участвуют и показываются только кадры.
+    const shownItems = duplicatesOn
+      ? visibleItems.filter((item) => item.kind === 'photo')
+      : visibleItems;
+    const shownUploads = duplicatesOn
+      ? pending.filter((upload) => upload.kind === 'photo')
+      : pending;
     const filePhoto = (item: (typeof visibleItems)[number]): Photo => {
       const tile = tileOf(item, media);
       // Пока сервер не отдал производные версии, показываем предпросмотр с телефона.
@@ -195,11 +202,11 @@ export default function ProjectScreen() {
       } satisfies Photo;
     };
 
-    const loaded = new Map(visibleItems.map((item) => [item.id, item] as const));
+    const loaded = new Map(shownItems.map((item) => [item.id, item] as const));
     const existing = new Set(gallery.items.map((item) => item.id));
     const occupied = new Set<string>();
     const entries: { at: number; photo: Photo }[] = [];
-    for (const upload of pending) {
+    for (const upload of shownUploads) {
       const item = upload.itemId === null ? undefined : loaded.get(upload.itemId);
       if (item) {
         occupied.add(item.id);
@@ -221,14 +228,24 @@ export default function ProjectScreen() {
         photo: sendingPhoto(upload, upload.itemId ?? upload.localId),
       });
     }
-    for (const item of visibleItems) {
+    for (const item of shownItems) {
       if (occupied.has(item.id)) continue;
       entries.push({ at: itemDate(item).getTime(), photo: filePhoto(item) });
     }
     return entries
       .sort((left, right) => (filters.sort === 'new' ? right.at - left.at : left.at - right.at))
       .map((entry) => entry.photo);
-  }, [filters, gallery.items, media, visibleItems, labels.labels, pending, selecting, selection]);
+  }, [
+    duplicatesOn,
+    filters,
+    gallery.items,
+    media,
+    visibleItems,
+    labels.labels,
+    pending,
+    selecting,
+    selection,
+  ]);
 
   const viewerPhotos = useMemo<Photo[]>(
     () =>
@@ -336,11 +353,21 @@ export default function ProjectScreen() {
       return;
     }
     setDuplicatesOn(true);
-    selection.replace(nearDuplicateExtras(visibleItems, duplicateThreshold));
+    selection.replace(
+      nearDuplicateExtras(
+        visibleItems.filter((item) => item.kind === 'photo'),
+        duplicateThreshold,
+      ),
+    );
   };
   const changeDuplicateThreshold = (value: number) => {
     setDuplicateThreshold(value);
-    selection.replace(nearDuplicateExtras(visibleItems, value));
+    selection.replace(
+      nearDuplicateExtras(
+        visibleItems.filter((item) => item.kind === 'photo'),
+        value,
+      ),
+    );
   };
   const toggleAll = () => {
     setDuplicatesOn(false);
