@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/ui/kit/primitives/text';
-import { height, radius, space, useTheme } from '@/ui/theme';
+import { height, space, useTheme } from '@/ui/theme';
 
 export type NotificationAction = {
   label: string;
@@ -25,7 +25,7 @@ export function NotificationCard({
   const { color } = useTheme();
   return (
     <View style={[styles.card, { width }]}>
-      <Text role="body" numberOfLines={2} style={styles.question}>
+      <Text role="body" numberOfLines={1} style={styles.question}>
         {notification.question}
       </Text>
       <View style={styles.actions}>
@@ -34,9 +34,9 @@ export function NotificationCard({
             key={action.label}
             onPress={action.onPress}
             accessibilityRole="button"
-            style={[styles.action, action.primary ? { backgroundColor: color.accent } : null]}
+            style={styles.action}
           >
-            <Text role="controlSm" style={{ color: action.primary ? color.onFill : color.muted }}>
+            <Text role="controlSm" style={{ color: action.primary ? color.accent : color.muted }}>
               {action.label}
             </Text>
           </Pressable>
@@ -49,23 +49,21 @@ export function NotificationCard({
 const styles = StyleSheet.create({
   card: {
     height: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.s3,
+    justifyContent: 'center',
+    gap: space.s1,
     paddingHorizontal: space.s3,
   },
   question: {
-    flex: 1,
+    width: '100%',
   },
   actions: {
     flexDirection: 'row',
+    justifyContent: 'flex-end',
     alignItems: 'center',
-    gap: space.s2,
+    gap: space.s3,
   },
   action: {
     minHeight: height.small,
-    paddingHorizontal: space.s3,
-    borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
