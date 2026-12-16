@@ -36,7 +36,7 @@ import {
   shareText,
   uploadSessionOf,
 } from '@/functionality';
-import { canCreateMontage, displayName, type Item, itemDate } from '@/models';
+import { canCreateMontage, displayName, type Item, itemDate, type MediaKind } from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { LoadError } from '@/ui/components/feedback/load-error';
@@ -107,6 +107,16 @@ export default function ProjectScreen() {
   thresholdRef.current = duplicateThreshold;
   const duplicatesOnRef = useRef(duplicatesOn);
   duplicatesOnRef.current = duplicatesOn;
+  // Фильтр «только фото» включаем существующим фильтром галереи, а прежний возвращаем на выходе.
+  const savedKinds = useRef<MediaKind[]>([]);
+  const stopDuplicates = () => {
+    if (!duplicatesOnRef.current) return;
+    setDuplicatesOn(false);
+    duplicatePool.current = [];
+    if (filters.kinds.length === 1 && filters.kinds[0] === 'photo') {
+      setFilters({ ...filters, kinds: savedKinds.current });
+    }
+  };
   const { filters, setFilters } = useGalleryFilters();
   const media = useGalleryMedia(gallery.items);
   const selection = useGallerySelection<string>();
@@ -152,13 +162,6 @@ export default function ProjectScreen() {
   // поэтому место не меняется ни по ходу отправки, ни после неё.
   const photos = useMemo<Photo[]>(() => {
     const labelColors = new Map(labels.labels.map((label) => [label.id, label.color]));
-    // В режиме поиска повторов участвуют и показываются только кадры.
-    const shownItems = duplicatesOn
-      ? visibleItems.filter((item) => item.kind === 'photo')
-      : visibleItems;
-    const shownUploads = duplicatesOn
-      ? pending.filter((upload) => upload.kind === 'photo')
-      : pending;
     const filePhoto = (item: (typeof visibleItems)[number]): Photo => {
       const tile = tileOf(item, media);
       // Пока сервер не отдал производные версии, показываем предпросмотр с телефона.
@@ -208,11 +211,11 @@ export default function ProjectScreen() {
       } satisfies Photo;
     };
 
-    const loaded = new Map(shownItems.map((item) => [item.id, item] as const));
+    const loaded = new Map(visibleItems.map((item) => [item.id, item] as const));
     const existing = new Set(gallery.items.map((item) => item.id));
     const occupied = new Set<string>();
     const entries: { at: number; photo: Photo }[] = [];
-    for (const upload of shownUploads) {
+    for (const upload of pending) {
       const item = upload.itemId === null ? undefined : loaded.get(upload.itemId);
       if (item) {
         occupied.add(item.id);
@@ -234,24 +237,14 @@ export default function ProjectScreen() {
         photo: sendingPhoto(upload, upload.itemId ?? upload.localId),
       });
     }
-    for (const item of shownItems) {
+    for (const item of visibleItems) {
       if (occupied.has(item.id)) continue;
       entries.push({ at: itemDate(item).getTime(), photo: filePhoto(item) });
     }
     return entries
       .sort((left, right) => (filters.sort === 'new' ? right.at - left.at : left.at - right.at))
       .map((entry) => entry.photo);
-  }, [
-    duplicatesOn,
-    filters,
-    gallery.items,
-    media,
-    visibleItems,
-    labels.labels,
-    pending,
-    selecting,
-    selection,
-  ]);
+  }, [filters, gallery.items, media, visibleItems, labels.labels, pending, selecting, selection]);
 
   const viewerPhotos = useMemo<Photo[]>(
     () =>
@@ -353,13 +346,14 @@ export default function ProjectScreen() {
     gallery.items.length > 0 && gallery.items.every((item) => selection.has(item.id));
 
   const toggleDuplicates = async () => {
-    if (duplicatesOn) {
+    if (duplicatesOnRef.current) {
       // Выделение остаётся: после подбора порога с ним работают кнопки действий.
-      setDuplicatesOn(false);
-      duplicatePool.current = [];
+      stopDuplicates();
       return;
     }
+    savedKinds.current = filters.kinds;
     setDuplicatesOn(true);
+    setFilters({ ...filters, kinds: ['photo'] });
     let items: Item[];
     try {
       items = await refreshGalleryAll(projectId);
@@ -377,7 +371,7 @@ export default function ProjectScreen() {
     selection.replace(nearDuplicateExtras(duplicatePool.current, value));
   };
   const toggleAll = () => {
-    setDuplicatesOn(false);
+    stopDuplicates();
     if (allSelected) {
       selection.clear();
       return;
@@ -494,7 +488,7 @@ export default function ProjectScreen() {
               setSelecting(next);
               if (!next) {
                 selection.clear();
-                setDuplicatesOn(false);
+                stopDuplicates();
               }
             },
             filters,
