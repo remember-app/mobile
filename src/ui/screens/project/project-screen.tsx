@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, CopySlash } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -36,7 +36,7 @@ import {
   shareText,
   uploadSessionOf,
 } from '@/functionality';
-import { canCreateMontage, displayName, itemDate } from '@/models';
+import { canCreateMontage, displayName, type Item, itemDate } from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { LoadError } from '@/ui/components/feedback/load-error';
@@ -101,6 +101,12 @@ export default function ProjectScreen() {
   const [selecting, setSelecting] = useState(false);
   const [duplicatesOn, setDuplicatesOn] = useState(false);
   const [duplicateThreshold, setDuplicateThreshold] = useState(10);
+  // Все кадры воспоминания, а не только загруженная страница: подбор идёт по ним.
+  const duplicatePool = useRef<Item[]>([]);
+  const thresholdRef = useRef(duplicateThreshold);
+  thresholdRef.current = duplicateThreshold;
+  const duplicatesOnRef = useRef(duplicatesOn);
+  duplicatesOnRef.current = duplicatesOn;
   const { filters, setFilters } = useGalleryFilters();
   const media = useGalleryMedia(gallery.items);
   const selection = useGallerySelection<string>();
@@ -346,28 +352,29 @@ export default function ProjectScreen() {
   const allSelected =
     gallery.items.length > 0 && gallery.items.every((item) => selection.has(item.id));
 
-  const toggleDuplicates = () => {
+  const toggleDuplicates = async () => {
     if (duplicatesOn) {
       // Выделение остаётся: после подбора порога с ним работают кнопки действий.
       setDuplicatesOn(false);
+      duplicatePool.current = [];
       return;
     }
     setDuplicatesOn(true);
-    selection.replace(
-      nearDuplicateExtras(
-        visibleItems.filter((item) => item.kind === 'photo'),
-        duplicateThreshold,
-      ),
-    );
+    let items: Item[];
+    try {
+      items = await refreshGalleryAll(projectId);
+    } catch {
+      items = gallery.items;
+    }
+    if (!duplicatesOnRef.current) return;
+    duplicatePool.current = items.filter((item) => item.kind === 'photo');
+    selection.replace(nearDuplicateExtras(duplicatePool.current, thresholdRef.current));
   };
   const changeDuplicateThreshold = (value: number) => {
     setDuplicateThreshold(value);
-    selection.replace(
-      nearDuplicateExtras(
-        visibleItems.filter((item) => item.kind === 'photo'),
-        value,
-      ),
-    );
+    thresholdRef.current = value;
+    // Пока полный список не пришёл, бегунок просто запоминает положение.
+    selection.replace(nearDuplicateExtras(duplicatePool.current, value));
   };
   const toggleAll = () => {
     setDuplicatesOn(false);
