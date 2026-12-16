@@ -165,6 +165,7 @@ export const en = {
     uploadsFailed: 'Failed to upload: {{count}}',
     uploadedOf: 'Uploaded {{done}} of {{total}}',
     duplicatesQuestion: 'Duplicates: {{count}}. Upload or skip?',
+    duplicateThreshold: 'Similarity',
     keepDuplicates: 'Upload',
     hideDuplicates: 'Skip',
     cancelUploads: 'Cancel uploads',

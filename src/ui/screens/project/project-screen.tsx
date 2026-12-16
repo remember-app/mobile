@@ -50,6 +50,7 @@ import { useGalleryViewer } from '@/ui/components/media/gallery-viewer';
 import { useMediaInfo } from '@/ui/components/media/info/media-info';
 import type { Photo } from '@/ui/components/media/photo-grid';
 import { tileOf } from '@/ui/components/media/photo-item';
+import { DuplicateThreshold } from '@/ui/components/project/duplicate-threshold';
 import { ProjectHeader } from '@/ui/components/project/project-header';
 import type { ProjectNotification } from '@/ui/components/project/project-notifications';
 import { confirmAction } from '@/ui/confirm';
@@ -99,6 +100,7 @@ export default function ProjectScreen() {
   } = useGalleryViewer();
   const [selecting, setSelecting] = useState(false);
   const [duplicatesOn, setDuplicatesOn] = useState(false);
+  const [duplicateThreshold, setDuplicateThreshold] = useState(10);
   const { filters, setFilters } = useGalleryFilters();
   const media = useGalleryMedia(gallery.items);
   const selection = useGallerySelection<string>();
@@ -324,19 +326,21 @@ export default function ProjectScreen() {
   const toggle = (id: string) => {
     selection.toggle(id);
   };
-  // Попарный перебор по всей галерее: считаем только при смене кадров, а не на каждом прогрессе.
-  const duplicateIds = useMemo(() => nearDuplicateExtras(visibleItems), [visibleItems]);
   const allSelected =
     gallery.items.length > 0 && gallery.items.every((item) => selection.has(item.id));
 
   const toggleDuplicates = () => {
     if (duplicatesOn) {
+      // Выделение остаётся: после подбора порога с ним работают кнопки действий.
       setDuplicatesOn(false);
-      selection.clear();
       return;
     }
     setDuplicatesOn(true);
-    selection.replace(duplicateIds);
+    selection.replace(nearDuplicateExtras(visibleItems, duplicateThreshold));
+  };
+  const changeDuplicateThreshold = (value: number) => {
+    setDuplicateThreshold(value);
+    selection.replace(nearDuplicateExtras(visibleItems, value));
   };
   const toggleAll = () => {
     setDuplicatesOn(false);
@@ -484,15 +488,22 @@ export default function ProjectScreen() {
                 />
               </>
             ),
-            renderSelectionActions: (progress) => (
-              <SelectionActions
-                progress={progress}
-                bottom={insets.bottom + space.s3 + 52 + space.s2}
-                onSave={saveSelected}
-                onDelete={deleteSelected}
-                onShare={shareSelected}
-              />
-            ),
+            renderSelectionActions: (progress) =>
+              duplicatesOn ? (
+                <DuplicateThreshold
+                  value={duplicateThreshold}
+                  onChange={changeDuplicateThreshold}
+                  bottom={insets.bottom + space.s3 + 52 + space.s2}
+                />
+              ) : (
+                <SelectionActions
+                  progress={progress}
+                  bottom={insets.bottom + space.s3 + 52 + space.s2}
+                  onSave={saveSelected}
+                  onDelete={deleteSelected}
+                  onShare={shareSelected}
+                />
+              ),
           }}
           author={displayName(account?.name, account?.username) || undefined}
           authorAvatarUrl={avatar.url}

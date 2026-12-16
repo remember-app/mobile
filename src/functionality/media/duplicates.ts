@@ -25,7 +25,10 @@ const distance = (left: Entry, right: Entry): number =>
  * Кадры, которые повторяют более ранний кадр той же сцены.
  * В каждой группе остаётся самый ранний по съёмке, остальные — лишние.
  */
-export function nearDuplicateExtras(items: readonly Item[]): Set<ProjectItemId> {
+export function nearDuplicateExtras(
+  items: readonly Item[],
+  threshold = THRESHOLD,
+): Set<ProjectItemId> {
   const entries = items.flatMap((item): Entry[] => {
     const hash = item.media.perceptualHash;
     if (!HASH.test(hash)) return [];
@@ -63,7 +66,7 @@ export function nearDuplicateExtras(items: readonly Item[]): Set<ProjectItemId> 
     if (!first) continue;
     for (let right = left + 1; right < entries.length; right += 1) {
       const second = entries[right];
-      if (second && distance(first, second) <= THRESHOLD) parent[root(left)] = root(right);
+      if (second && distance(first, second) <= threshold) parent[root(left)] = root(right);
     }
   }
   const groups = new Map<number, Entry[]>();

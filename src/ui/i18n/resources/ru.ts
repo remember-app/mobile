@@ -166,6 +166,7 @@ export const ru: typeof en = {
     uploadsFailed: 'Не удалось загрузить: {{count}}',
     uploadedOf: 'Загружено {{done}} из {{total}}',
     duplicatesQuestion: 'Дубликаты: {{count}}. Загрузить или пропустить?',
+    duplicateThreshold: 'Похожесть',
     keepDuplicates: 'Загрузить',
     hideDuplicates: 'Пропустить',
     cancelUploads: 'Отменить загрузки',
