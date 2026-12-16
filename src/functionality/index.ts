@@ -259,9 +259,13 @@ export {
   uploadDeviceAssets,
 } from './upload/picker';
 export {
+  acceptDuplicate,
   beginUploadSession,
   clearUploads,
+  type DuplicateSkip,
+  dismissDuplicate,
   enqueueUploads,
+  fillUpload,
   localPlaybackOf,
   localPreviewOf,
   onUploaded,
@@ -270,6 +274,7 @@ export {
   type QueuedUpload,
   removeProjectUploads,
   removeUpload,
+  reserveUploads,
   retryUpload,
   settleUploadSession,
   subscribeUploads,

@@ -2,7 +2,7 @@ import type { CursorPageResponse } from './common';
 import type { MediaKind } from './media';
 import type { PublicUserResponse } from './user';
 
-export type UploadStatus = 'pending' | 'uploading' | 'completed' | 'failed';
+export type UploadStatus = 'pending' | 'uploading' | 'completed' | 'failed' | 'duplicate';
 
 export type DeriveStatus = 'queued' | 'running' | 'done' | 'failed';
 

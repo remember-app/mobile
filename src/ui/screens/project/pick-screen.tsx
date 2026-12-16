@@ -10,15 +10,15 @@ import {
   type DeviceAsset,
   type DeviceCollection,
   deviceMediaAllowed,
-  enqueueUploads,
+  fillUpload,
   loadDeviceAssets,
   loadProjects,
-  refreshGalleryAll,
+  removeUpload,
+  reserveUploads,
   resolveDeviceAsset,
   setContribution,
   settleUploadSession,
 } from '@/functionality';
-import { fileDigest } from '@/integrations/files/parts';
 import type { ProjectId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { GallerySkeleton } from '@/ui/components/feedback/skeletons';
@@ -40,10 +40,14 @@ import { radius, space, useTheme } from '@/ui/theme';
 
 const PAGE = 60;
 
-type Prepared = {
-  assetId: string;
-  fingerprint: string | null;
-  file: Parameters<typeof enqueueUploads>[0][number];
+type Resolved = {
+  localId: string;
+  uri: string;
+  fileName: string;
+  kind: DeviceAsset['kind'];
+  sizeBytes: number;
+  capturedAt: string | null;
+  durationSeconds: number | null;
 };
 
 const COLLECTIONS = [
@@ -313,75 +317,22 @@ export default function PickScreen() {
       );
     // Счёт начинается с числа выбранных; уменьшится, только если что-то не пойдёт в отправку.
     beginUploadSession(projectId, chosen.length);
-    // Сразу возвращаем в галерею: файлы появляются там с прогрессом по мере разбора.
+    // Плитки появляются сразу, ещё до того, как о файлах прочитаны сведения.
+    const reserved = reserveUploads(
+      projectId,
+      chosen.map((asset) => ({
+        previewUri: asset.uri,
+        fileName: asset.fileName,
+        kind: asset.kind,
+        capturedAt: asset.createdAt,
+        durationSeconds: asset.kind === 'video' ? asset.duration : null,
+      })),
+    );
     goBack(router);
+    const filled = new Set<string>();
     try {
-      // Что уже лежит в воспоминании — узнаём один раз: без этого дубль не отличить.
-      const items = await refreshGalleryAll(projectId);
-      const known = new Set(
-        items.map((item) => item.media.fingerprint).filter((fingerprint) => fingerprint !== ''),
-      );
-      const knownSizes = new Set(items.map((item) => item.media.bytes));
-
-      let budget = availableRef.current;
-      let decision: 'skip' | 'upload' | null = null;
-      let asking = false;
-      let resolveDecision: (() => void) | null = null;
-      let decided: Promise<void> | null = null;
-      const held: Prepared[] = [];
-      const pendingDecision = (): Promise<void> | null => decided;
-
-      const enqueue = (entry: Prepared) =>
-        enqueueUploads([{ ...entry.file, fingerprint: entry.fingerprint }]);
-
-      // Ответ один на весь набор: и уже найденные дубли, и найденные позже идут по нему.
-      const settle = (choice: 'skip' | 'upload') => {
-        decision = choice;
-        asking = false;
-        const waiting = held.splice(0);
-        // ponytail: дубли не проходят проверку места — их всё равно отклонит сервер на финале.
-        if (choice === 'upload') for (const entry of waiting) enqueue(entry);
-        resolveDecision?.();
-        resolveDecision = null;
-      };
-
-      const askDuplicates = () => {
-        if (asking || decision !== null) return;
-        asking = true;
-        decided = new Promise<void>((resolve) => {
-          resolveDecision = resolve;
-        });
-        Alert.alert(
-          t('picker.duplicatesTitle'),
-          t('picker.duplicatesMessage'),
-          [
-            {
-              text: t('picker.uploadAnyway'),
-              style: 'destructive',
-              onPress: () => settle('upload'),
-            },
-            { text: t('picker.excludeDuplicates'), style: 'cancel', onPress: () => settle('skip') },
-          ],
-          { cancelable: false },
-        );
-      };
-
-      const askShare = async (missing: number): Promise<number | null> => {
-        // Пока висит вопрос о дублях, вторую плашку не показываем.
-        const pending = pendingDecision();
-        if (pending) await pending;
-        return new Promise((resolve) => {
-          offerStorage(
-            projectId,
-            missing,
-            (shared) => resolve(shared),
-            () => resolve(null),
-          );
-        });
-      };
-
-      // Сведения о всём наборе читаем параллельно и заранее: плитки появляются в галерее разом.
-      const entries: (Prepared | null)[] = new Array(chosen.length).fill(null);
+      // Сведения о всём наборе читаем параллельно; после этого плитки готовы к отправке.
+      const entries: (Resolved | null)[] = new Array(chosen.length).fill(null);
       let next = 0;
       await Promise.all(
         Array.from({ length: Math.min(6, chosen.length) }, async () => {
@@ -389,58 +340,69 @@ export default function PickScreen() {
             const at = next++;
             if (at >= chosen.length) return;
             const asset = chosen[at];
-            if (!asset) continue;
+            const slot = reserved[at];
+            if (!asset || !slot) continue;
             const local = await localOf(asset);
             entries[at] = {
-              assetId: asset.id,
-              fingerprint: null,
-              file: {
-                projectId,
-                uri: local.uri,
-                previewUri: local.previewUri,
-                fileName: local.fileName,
-                kind: local.kind,
-                sizeBytes: local.sizeBytes,
-                capturedAt: local.capturedAt,
-                durationSeconds: local.durationSeconds,
-              },
+              localId: slot.localId,
+              uri: local.uri,
+              fileName: local.fileName,
+              kind: local.kind,
+              sizeBytes: local.sizeBytes,
+              capturedAt: local.capturedAt,
+              durationSeconds: local.durationSeconds,
             };
           }
         }),
       );
 
+      const askShare = (missing: number): Promise<number | null> =>
+        new Promise((resolve) => {
+          offerStorage(
+            projectId,
+            missing,
+            (shared) => resolve(shared),
+            () => resolve(null),
+          );
+        });
+
+      let budget = availableRef.current;
       for (let at = 0; at < entries.length; at += 1) {
         const entry = entries[at];
         if (!entry) continue;
-        // Отпечаток считаем только у файлов, чей размер совпал с уже загруженным.
-        const fingerprint = knownSizes.has(entry.file.sizeBytes)
-          ? await fileDigest(entry.file.uri)
-          : null;
-        entry.fingerprint = fingerprint;
-        if (fingerprint !== null && known.has(fingerprint) && decision !== 'upload') {
-          if (decision === null) {
-            held.push(entry);
-            askDuplicates();
-          }
-          continue;
-        }
-        if (budget !== null && entry.file.sizeBytes > budget) {
-          let missing = entry.file.sizeBytes - budget;
+        if (budget !== null && entry.sizeBytes > budget) {
+          let missing = entry.sizeBytes - budget;
           for (let rest = at + 1; rest < entries.length; rest += 1) {
-            missing += entries[rest]?.file.sizeBytes ?? 0;
+            missing += entries[rest]?.sizeBytes ?? 0;
           }
           const shared = await askShare(missing);
           if (shared === null) break;
           budget += shared;
         }
-        if (budget !== null) budget -= entry.file.sizeBytes;
-        enqueue(entry);
+        if (budget !== null) budget -= entry.sizeBytes;
+        if (
+          fillUpload(entry.localId, {
+            uri: entry.uri,
+            fileName: entry.fileName,
+            kind: entry.kind,
+            sizeBytes: entry.sizeBytes,
+            capturedAt: entry.capturedAt,
+            durationSeconds: entry.durationSeconds,
+          })
+        ) {
+          filled.add(entry.localId);
+        }
       }
-      const pending = pendingDecision();
-      if (pending) await pending;
+      // Плитки, до которых разбор не дошёл или которые отменили, убираем из галереи.
+      for (const slot of reserved) {
+        if (!filled.has(slot.localId)) removeUpload(slot.localId);
+      }
       settleUploadSession(projectId);
       askContribution(allSelected.current);
     } catch {
+      for (const slot of reserved) {
+        if (!filled.has(slot.localId)) removeUpload(slot.localId);
+      }
       settleUploadSession(projectId);
       Alert.alert(t('picker.checkFailed'));
     }

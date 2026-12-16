@@ -1,6 +1,6 @@
 import type { MediaKind, Upload, UploadComplete, UploadedPart, UploadPlan } from '@/models';
 import type { CursorPage } from '@/types/api';
-import type { ProjectId, UploadId, UserId } from '@/types/id';
+import type { ProjectId, ProjectItemId, UploadId, UserId } from '@/types/id';
 
 import { query, request } from './client';
 import { toCursorPage, toUpload, toUploadComplete, toUploadPlan } from './map';
@@ -60,6 +60,18 @@ export function completeUpload(
     body: { parts },
     token,
   }).then(toUploadComplete);
+}
+
+/** Возвращает дубликат в воспоминание: файл уже в хранилище, повторно его не отправляем. */
+export function keepDuplicate(
+  token: string,
+  projectId: ProjectId,
+  uploadId: UploadId,
+): Promise<ProjectItemId> {
+  return request<{ itemId: ProjectItemId }>(`/v1/projects/${projectId}/uploads/${uploadId}/keep`, {
+    method: 'POST',
+    token,
+  }).then((result) => result.itemId);
 }
 
 export function cancelUpload(

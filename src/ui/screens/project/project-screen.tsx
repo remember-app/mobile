@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  acceptDuplicate,
+  dismissDuplicate,
   downloadItems,
   loadGallery,
   loadItem,
@@ -118,6 +120,14 @@ export default function ProjectScreen() {
   const failed = useMemo(() => pending.filter((upload) => upload.status === 'failed'), [pending]);
   // Счёт текущей загрузки: пока он есть, главная кнопка показывает её ход и не нажимается.
   const uploadProgress = uploadSessionOf(projectId);
+  const duplicates = useMemo(
+    () => uploads.duplicates.filter((entry) => entry.projectId === projectId),
+    [uploads.duplicates, projectId],
+  );
+  // Сервер убирает кадр-дубль из воспоминания: перечитываем галерею, чтобы он исчез.
+  useEffect(() => {
+    if (duplicates.length > 0) void loadGallery(projectId, true);
+  }, [duplicates.length, projectId]);
 
   const visibleItems = useMemo(() => filterItems(gallery.items, filters), [filters, gallery.items]);
 
@@ -432,7 +442,31 @@ export default function ProjectScreen() {
                   }
                 />
               </BlurBar>
-              {failed.length > 2 ? (
+              {duplicates.length > 0 ? (
+                <NoticeBanner
+                  top={top}
+                  text={t('project.duplicatesSkipped', { count: duplicates.length })}
+                  actions={[
+                    {
+                      label: t('project.keepDuplicates'),
+                      onPress: () => {
+                        void (async () => {
+                          for (const skip of [...duplicates]) {
+                            const itemId = await acceptDuplicate(skip.uploadId);
+                            if (itemId) await loadItem(projectId, itemId);
+                          }
+                        })();
+                      },
+                    },
+                    {
+                      label: t('project.hideDuplicates'),
+                      onPress: () => {
+                        for (const skip of duplicates) dismissDuplicate(skip.uploadId);
+                      },
+                    },
+                  ]}
+                />
+              ) : failed.length > 2 ? (
                 <NoticeBanner
                   top={top}
                   text={t('project.uploadsFailed', { count: failed.length })}

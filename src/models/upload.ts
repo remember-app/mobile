@@ -3,7 +3,7 @@ import type { MediaId, ProjectId, ProjectItemId, UploadId } from '@/types/id';
 import type { MediaKind } from './media';
 import type { PublicUser } from './user';
 
-export type UploadStatus = 'pending' | 'uploading' | 'completed' | 'failed';
+export type UploadStatus = 'pending' | 'uploading' | 'completed' | 'failed' | 'duplicate';
 
 export type DeriveStatus = 'queued' | 'running' | 'done' | 'failed';
 

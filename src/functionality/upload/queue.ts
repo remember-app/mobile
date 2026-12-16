@@ -2,7 +2,14 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 
 import { currentToken, onSignOut } from '@/functionality/auth/session';
 import { onProjectDeleted } from '@/functionality/project/projects';
-import { cancelUpload, completeUpload, resumeUpload, startUpload } from '@/integrations/api';
+import {
+  cancelUpload,
+  completeUpload,
+  keepDuplicate as keepUploadDuplicate,
+  listUploads,
+  resumeUpload,
+  startUpload,
+} from '@/integrations/api';
 import { cacheLocalFile, onCacheCleared } from '@/integrations/files/media-cache';
 import { type FilePart, readFilePart } from '@/integrations/files/parts';
 import { putPart } from '@/integrations/storage/upload';
@@ -28,6 +35,25 @@ const cancelled = new Set<string>();
 
 type UploadSession = { done: number; total: number };
 const sessions = new Map<ProjectId, UploadSession>();
+
+/** Загрузка, которую сервер нашёл повтором уже лежащего в воспоминании кадра. */
+export type DuplicateSkip = {
+  uploadId: UploadId;
+  projectId: ProjectId;
+  fileName: string;
+  kind: MediaKind;
+  /** Кадр, который сервер уже успел создать и удалить: по нему лежат локальные предпросмотры. */
+  itemId: ProjectItemId | null;
+  at: number;
+};
+
+const DUPLICATE_POLL_MS = 3000;
+const DUPLICATE_WAIT_MS = 120_000;
+const RECENT_LIMIT = 100;
+type RecentUpload = DuplicateSkip & { deadline: number };
+let recent: RecentUpload[] = [];
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let polling = false;
 
 /** Сколько файлов текущей загрузки уже дошло до сервера — для счёта на главной кнопке. */
 export function uploadSessionOf(projectId: ProjectId): UploadSession | null {
@@ -79,16 +105,17 @@ export type QueuedUpload = {
   partBytes: number | null;
   parts: Record<number, string>;
   prepared: boolean;
-  status: 'waiting' | 'sending' | 'failed';
+  status: 'checking' | 'waiting' | 'sending' | 'failed';
   error: string | null;
 };
 
 export type UploadsState = {
   items: QueuedUpload[];
   sending: boolean;
+  duplicates: DuplicateSkip[];
 };
 
-let state: UploadsState = { items: [], sending: false };
+let state: UploadsState = { items: [], sending: false, duplicates: [] };
 const listeners = new Set<() => void>();
 const completed = new Set<
   (upload: UploadComplete, projectId: ProjectId | null, localId: string) => void | Promise<void>
@@ -156,7 +183,10 @@ export function clearUploads(): void {
   localPreviews.clear();
   localPlaybacks.clear();
   sessions.clear();
-  emit({ items: [], sending: false });
+  recent = [];
+  if (pollTimer !== null) clearTimeout(pollTimer);
+  pollTimer = null;
+  emit({ items: [], sending: false, duplicates: [] });
 }
 
 export function enqueueUploads(
@@ -192,6 +222,151 @@ export function enqueueUploads(
   emit({ ...state, items: [...state.items, ...added] });
   void pump();
   return added;
+}
+
+export type ReservedUpload = {
+  previewUri: string;
+  fileName: string;
+  kind: MediaKind;
+  capturedAt: string | null;
+  durationSeconds: number | null;
+};
+
+/** Ставит плитку в галерею ещё до того, как о файле прочитаны сведения. */
+export function reserveUploads(projectId: ProjectId, files: ReservedUpload[]): QueuedUpload[] {
+  const added = files.map(
+    (file): QueuedUpload => ({
+      localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      projectId,
+      uri: '',
+      posterUri: file.kind === 'photo' ? file.previewUri : null,
+      fileName: file.fileName,
+      kind: file.kind,
+      sizeBytes: 0,
+      capturedAt: file.capturedAt,
+      durationSeconds: file.durationSeconds,
+      fingerprint: null,
+      itemId: null,
+      uploadId: null,
+      partBytes: null,
+      parts: {},
+      prepared: false,
+      status: 'checking',
+      error: null,
+    }),
+  );
+  emit({ ...state, items: [...state.items, ...added] });
+  return added;
+}
+
+export type FilledUpload = {
+  uri: string;
+  fileName: string;
+  kind: MediaKind;
+  sizeBytes: number;
+  capturedAt: string | null;
+  durationSeconds: number | null;
+};
+
+/** Отдаёт прочитанный файл зарезервированной плитке; отменённую плитку не трогаем. */
+export function fillUpload(localId: string, file: FilledUpload): boolean {
+  const item = state.items.find((candidate) => candidate.localId === localId);
+  if (item?.status !== 'checking') return false;
+  update(localId, {
+    uri: file.uri,
+    fileName: file.fileName,
+    kind: file.kind,
+    sizeBytes: file.sizeBytes,
+    capturedAt: file.capturedAt,
+    durationSeconds: file.durationSeconds,
+    status: 'waiting',
+  });
+  void pump();
+  return true;
+}
+
+function scheduleDuplicatePoll(delay = DUPLICATE_POLL_MS): void {
+  if (pollTimer !== null || recent.length === 0) return;
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    void pollDuplicates();
+  }, delay);
+}
+
+/** Спрашивает у сервера, не признал ли он какую-то из загруженных недавно файлов дублем. */
+async function pollDuplicates(): Promise<void> {
+  if (polling || recent.length === 0) return;
+  const token = currentToken();
+  if (!token) return;
+  polling = true;
+  const snapshot = recent.slice();
+  const resolved = new Set<UploadId>();
+  const found: DuplicateSkip[] = [];
+  try {
+    const projectIds = [...new Set(snapshot.map((entry) => entry.projectId))];
+    for (const projectId of projectIds) {
+      const page = await listUploads(token, projectId, { limit: 100 });
+      const byId = new Map(page.items.map((upload) => [upload.id, upload]));
+      for (const entry of snapshot) {
+        if (entry.projectId !== projectId) continue;
+        const upload = byId.get(entry.uploadId);
+        if (!upload) continue;
+        if (upload.status === 'duplicate') {
+          found.push(entry);
+          resolved.add(entry.uploadId);
+        } else if (upload.status === 'failed') {
+          resolved.add(entry.uploadId);
+        }
+        // Обработка идёт уже после завершения загрузки: ждём, пока она назовёт дубль.
+      }
+    }
+  } catch {
+    // Повторим при следующем заходе.
+  } finally {
+    polling = false;
+  }
+  if (resolved.size > 0 || recent.some((entry) => entry.deadline <= Date.now())) {
+    const now = Date.now();
+    recent = recent.filter((entry) => entry.deadline > now && !resolved.has(entry.uploadId));
+  }
+  if (found.length > 0) {
+    const known = new Set(state.duplicates.map((entry) => entry.uploadId));
+    const fresh = found.filter((entry) => !known.has(entry.uploadId));
+    if (fresh.length > 0) emit({ ...state, duplicates: [...state.duplicates, ...fresh] });
+  }
+  scheduleDuplicatePoll();
+}
+
+/** Оставляет найденный дубль в воспоминании: файл уже на сервере, отправлять заново не нужно. */
+export async function acceptDuplicate(uploadId: UploadId): Promise<ProjectItemId | null> {
+  const skip = state.duplicates.find((entry) => entry.uploadId === uploadId);
+  const token = currentToken();
+  if (!skip || !token) return null;
+  try {
+    const itemId = await keepUploadDuplicate(token, skip.projectId, uploadId);
+    if (skip.itemId && itemId !== skip.itemId) {
+      const preview = localPreviews.get(skip.itemId);
+      if (preview) localPreviews.set(itemId, preview);
+      const playback = localPlaybacks.get(skip.itemId);
+      if (playback) localPlaybacks.set(itemId, playback);
+      localPreviews.delete(skip.itemId);
+      localPlaybacks.delete(skip.itemId);
+    }
+    emit({
+      ...state,
+      duplicates: state.duplicates.filter((entry) => entry.uploadId !== uploadId),
+    });
+    return itemId;
+  } catch {
+    return null;
+  }
+}
+
+export function dismissDuplicate(uploadId: UploadId): void {
+  emit({
+    ...state,
+    duplicates: state.duplicates.filter((entry) => entry.uploadId !== uploadId),
+  });
 }
 
 export function retryUpload(localId: string): void {
@@ -244,7 +419,12 @@ export async function removeProjectUploads(projectId: ProjectId): Promise<void> 
     }
   }
   sessions.delete(projectId);
-  emit({ ...state, items: state.items.filter((item) => item.projectId !== projectId) });
+  recent = recent.filter((entry) => entry.projectId !== projectId);
+  emit({
+    ...state,
+    items: state.items.filter((item) => item.projectId !== projectId),
+    duplicates: state.duplicates.filter((entry) => entry.projectId !== projectId),
+  });
   await Promise.all(
     targets.map((item) =>
       token && item.uploadId
@@ -405,7 +585,20 @@ async function finish(item: QueuedUpload, done: UploadComplete): Promise<void> {
     if (item.kind === 'video') {
       localPlaybacks.set(done.itemId, item.uri);
     }
-    // Полная копия не нужна: плитка показывает предпросмотр, а играет видео из файла медиатеки.
+  }
+  // Сервер ещё считает отпечаток: спросим чуть позже, не признал ли он файл дублем.
+  if (item.projectId !== null && item.uploadId !== null) {
+    recent.push({
+      uploadId: item.uploadId,
+      projectId: item.projectId,
+      fileName: item.fileName,
+      kind: item.kind,
+      itemId: done.itemId,
+      at: Date.now(),
+      deadline: Date.now() + DUPLICATE_WAIT_MS,
+    });
+    if (recent.length > RECENT_LIMIT) recent = recent.slice(-RECENT_LIMIT);
+    scheduleDuplicatePoll();
   }
   await Promise.allSettled(
     [...completed].map((listener) => listener(done, item.projectId, item.localId)),
