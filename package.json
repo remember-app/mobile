@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check --error-on-warnings",
     "format": "biome format --write",
-    "postinstall": "node scripts/patch-expo-image.mjs",
+    "postinstall": "node scripts/patch-native.mjs",
     "update:dev": "EXPO_NO_DOTENV=1 EXPO_PUBLIC_API_URL=https://api.remember-app.fun eas update --channel dev --environment preview"
   },
   "dependencies": {
