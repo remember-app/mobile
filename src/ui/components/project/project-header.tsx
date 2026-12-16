@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { Clapperboard, Users } from 'lucide-react-native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 
 import { movieOfMontage } from '@/models';
@@ -38,7 +38,8 @@ export function ProjectHeader({
   const montages = useMontages(projectId);
   const movies = useMovies(projectId);
   const shown = montages.items.slice(0, 3);
-  const hasContent = notifications.length > 0 || shown.length > 0;
+  const current = notifications[0];
+  const hasContent = current !== undefined || shown.length > 0;
   const [full, setFull] = useState(0);
   const [head, setHead] = useState(0);
   const side = space.s4 + 44 + space.s3;
@@ -99,25 +100,9 @@ export function ProjectHeader({
             maxWidth={widest || undefined}
           />
         </Pressable>
-        {notifications.length > 0 ? (
+        {current ? (
           <Animated.View style={[styles.strip, strip]}>
-            <ScrollView
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              style={{ width: Math.max(0, expanded - 2) }}
-            >
-              {notifications.map((notification, at) => (
-                <NotificationCard
-                  key={notification.id}
-                  notification={notification}
-                  width={Math.max(0, expanded - 2)}
-                  height={card}
-                  index={at}
-                  count={notifications.length}
-                />
-              ))}
-            </ScrollView>
+            <NotificationCard notification={current} width={Math.max(0, expanded - 2)} />
           </Animated.View>
         ) : shown.length > 0 ? (
           <Animated.View style={[styles.strip, strip]}>

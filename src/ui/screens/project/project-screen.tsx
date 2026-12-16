@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Check, CircleX, CopySlash, HelpCircle } from 'lucide-react-native';
+import { Check, CopySlash } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -256,10 +256,7 @@ export default function ProjectScreen() {
     if (duplicateCount > 0) {
       list.push({
         id: 'duplicates',
-        tone: 'accent',
-        icon: CopySlash,
-        title: t('project.duplicatesSkipped', { count: duplicateCount }),
-        text: t('project.duplicatesText'),
+        question: t('project.duplicatesQuestion', { count: duplicateCount }),
         actions: [
           {
             label: t('project.keepDuplicates'),
@@ -287,10 +284,7 @@ export default function ProjectScreen() {
     if (failed.length > 0) {
       list.push({
         id: 'failed',
-        tone: 'danger',
-        icon: CircleX,
-        title: t('project.uploadsFailed', { count: failed.length }),
-        text: t('project.uploadsFailedText'),
+        question: t('project.uploadsFailed', { count: failed.length }),
         actions: [
           {
             label: t('project.retryUploads'),
@@ -313,10 +307,7 @@ export default function ProjectScreen() {
       };
       list.push({
         id: 'contribution',
-        tone: 'info',
-        icon: HelpCircle,
-        title: t('picker.contributionTitle'),
-        text: t('picker.contributionMessage'),
+        question: t('picker.contributionMessage'),
         actions: [
           { label: t('members.moreComing'), onPress: () => answer('more_coming') },
           { label: t('members.done'), primary: true, onPress: () => answer('done') },
