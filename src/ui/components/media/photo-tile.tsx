@@ -1,10 +1,12 @@
 import type { ImageSource } from 'expo-image';
 import { Check, CircleX, Star, X } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { CircularProgress } from '@/ui/kit/display/circular-progress';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Image } from '@/ui/kit/primitives/image';
+import { Skeleton } from '@/ui/kit/primitives/skeleton';
 import { Text } from '@/ui/kit/primitives/text';
 import { radius, useTheme } from '@/ui/theme';
 import { LabelMark } from '../common/label';
@@ -14,6 +16,16 @@ export type TileUpload = {
   failed: boolean;
   onCancel?: () => void;
 };
+
+/** Ключ источника: смена кадра в переиспользованной плитке снова включает заготовку. */
+function sourceKeyOf(source: ImageSource | string | null): string {
+  if (typeof source === 'string') return source;
+  if (Array.isArray(source)) return source.map(sourceKeyOf).join('|');
+  if (source !== null && typeof source === 'object' && 'uri' in source) {
+    return String(source.uri ?? '');
+  }
+  return '';
+}
 
 type Props = {
   id: string;
@@ -56,6 +68,11 @@ export function PhotoTile({
   const { t } = useTranslation();
   const chosen = selected === true;
   const cancellable = upload !== undefined && upload.onCancel !== undefined;
+  const sourceKey = sourceKeyOf(source);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    setLoaded(false);
+  }, [id, sourceKey]);
   return (
     <Pressable onPress={onPress} style={styles.tile}>
       {source ? (
@@ -67,21 +84,23 @@ export function PhotoTile({
           transition={120}
           cachePolicy="memory-disk"
           recyclingKey={id}
+          onLoad={() => setLoaded(true)}
         />
-      ) : (
-        <View style={[styles.fill, styles.placeholder, { backgroundColor: theme.color.raise }]} />
+      ) : null}
+      {loaded ? null : (
+        <Skeleton style={StyleSheet.absoluteFill} width="100%" height="100%" round={radius.tile} />
       )}
-      {upload?.failed || chosen ? (
+      {upload?.failed || (loaded && chosen) ? (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.shade]} />
       ) : null}
-      {note ? (
+      {loaded && note ? (
         <View style={styles.note} pointerEvents="none">
           <Text role="metaSm" tone="onFill">
             {note}
           </Text>
         </View>
       ) : null}
-      {selected !== undefined && (chosen || emptyMark) ? (
+      {loaded && selected !== undefined && (chosen || emptyMark) ? (
         <Pressable
           onPress={onSelect}
           hitSlop={10}
@@ -97,7 +116,7 @@ export function PhotoTile({
           {chosen ? <Check size={14} color={theme.color.onFill} strokeWidth={3} /> : null}
         </Pressable>
       ) : null}
-      {chosen && onRequire ? (
+      {loaded && chosen && onRequire ? (
         <Pressable
           onPress={onRequire}
           hitSlop={10}
@@ -141,19 +160,19 @@ export function PhotoTile({
           {upload?.failed ? null : <X size={13} color={theme.color.onFill} strokeWidth={2.8} />}
         </Pressable>
       ) : null}
-      {labelColors && labelColors.length > 0 ? (
+      {loaded && labelColors && labelColors.length > 0 ? (
         <View style={styles.labels} pointerEvents="none">
           {labelColors.slice(0, 4).map((tint, at) => (
             <LabelMark key={at} tint={tint} size={18} />
           ))}
         </View>
       ) : null}
-      {author ? (
+      {loaded && author ? (
         <View style={styles.author} pointerEvents="none">
           <Avatar name={author} size={24} uri={authorAvatarUrl} />
         </View>
       ) : null}
-      {accent || frameColor ? (
+      {loaded && (accent || frameColor) ? (
         <View
           pointerEvents="none"
           style={[

@@ -12,7 +12,7 @@ import { useTheme } from '@/ui/theme';
 
 type Props = {
   width?: ViewStyle['width'];
-  height?: number;
+  height?: ViewStyle['height'];
   round?: number;
   style?: StyleProp<ViewStyle>;
 };

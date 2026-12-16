@@ -21,11 +21,12 @@ import {
 import { fileDigest } from '@/integrations/files/parts';
 import type { ProjectId } from '@/types/id';
 import { goBack } from '@/ui/back';
+import { GallerySkeleton } from '@/ui/components/feedback/skeletons';
 import { GalleryLayer } from '@/ui/components/gallery/gallery-layer';
 import { useGalleryFilters } from '@/ui/components/gallery/use-gallery-filters';
 import { GalleryScreen } from '@/ui/components/media/gallery-screen';
 import { useGalleryViewer } from '@/ui/components/media/gallery-viewer';
-import { PHOTO_COLUMNS, type Photo } from '@/ui/components/media/photo-grid';
+import type { Photo } from '@/ui/components/media/photo-grid';
 import { deviceTileOf, deviceViewerOf } from '@/ui/components/media/photo-item';
 import { useGallerySelection } from '@/ui/gallery-selection';
 import { useProjectCard, useUploads } from '@/ui/hooks';
@@ -38,7 +39,6 @@ import { offerStorage } from '@/ui/storage-offer';
 import { radius, space, useTheme } from '@/ui/theme';
 
 const PAGE = 60;
-const SKELETON = 24;
 
 type Prepared = {
   assetId: string;
@@ -131,7 +131,6 @@ export default function PickScreen() {
     return at >= from && at <= to;
   };
   const ordered = datesOnly ? assets.filter(inDates) : assets;
-  const cell = Math.floor(width / PHOTO_COLUMNS);
   const label = t(LABELS[collection]);
 
   useEffect(() => {
@@ -484,23 +483,7 @@ export default function PickScreen() {
               />
             </View>
           ) : loading ? (
-            <View
-              style={[
-                styles.skeleton,
-                {
-                  paddingTop: insets.top + 60,
-                  paddingBottom: insets.bottom + 76,
-                },
-              ]}
-            >
-              {Array.from({ length: SKELETON }, (_, index) => (
-                <View key={index} style={{ width: cell, height: cell, padding: 1 }}>
-                  <View
-                    style={{ flex: 1, backgroundColor: color.raise, borderRadius: radius.tile }}
-                  />
-                </View>
-              ))}
-            </View>
+            <GallerySkeleton top={insets.top + 60} bottom={insets.bottom + 76} />
           ) : ordered.length === 0 ? null : (
             <GalleryScreen
               key={collection}
@@ -664,11 +647,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.s4,
   },
   fill: { flex: 1 },
-  skeleton: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignContent: 'flex-start',
-  },
   centre: {
     flex: 1,
     alignItems: 'center',
