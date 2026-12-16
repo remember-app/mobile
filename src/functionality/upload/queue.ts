@@ -47,15 +47,8 @@ export type DuplicateSkip = {
   at: number;
 };
 
-/** Файл, который ещё до отправки похож на уже лежащий в воспоминании кадр. */
-export type SuspectedDuplicate = {
-  id: string;
-  projectId: ProjectId;
-  fileName: string;
-  kind: MediaKind;
-  file: FilledUpload;
-  at: number;
-};
+/** Файл, который ещё до отправки похож на уже лежащий в воспоминании кадр, остаётся плиткой. */
+export const SUSPECTED = 'suspected';
 
 const DUPLICATE_POLL_MS = 3000;
 const DUPLICATE_WAIT_MS = 120_000;
@@ -115,7 +108,7 @@ export type QueuedUpload = {
   partBytes: number | null;
   parts: Record<number, string>;
   prepared: boolean;
-  status: 'checking' | 'waiting' | 'sending' | 'failed';
+  status: 'checking' | 'suspected' | 'waiting' | 'sending' | 'failed';
   error: string | null;
 };
 
@@ -123,10 +116,9 @@ export type UploadsState = {
   items: QueuedUpload[];
   sending: boolean;
   duplicates: DuplicateSkip[];
-  suspected: SuspectedDuplicate[];
 };
 
-let state: UploadsState = { items: [], sending: false, duplicates: [], suspected: [] };
+let state: UploadsState = { items: [], sending: false, duplicates: [] };
 const listeners = new Set<() => void>();
 const completed = new Set<
   (upload: UploadComplete, projectId: ProjectId | null, localId: string) => void | Promise<void>
@@ -197,7 +189,7 @@ export function clearUploads(): void {
   recent = [];
   if (pollTimer !== null) clearTimeout(pollTimer);
   pollTimer = null;
-  emit({ items: [], sending: false, duplicates: [], suspected: [] });
+  emit({ items: [], sending: false, duplicates: [] });
 }
 
 export function enqueueUploads(
@@ -374,43 +366,32 @@ export async function acceptDuplicate(uploadId: UploadId): Promise<ProjectItemId
   }
 }
 
+/** Оставляет плитку сведения о файле, но не отправляет его: похоже на уже лежащий кадр. */
+export function markSuspected(localId: string, file: FilledUpload): boolean {
+  const item = state.items.find((candidate) => candidate.localId === localId);
+  if (item?.status !== 'checking') return false;
+  update(localId, { ...file, status: 'suspected' });
+  const marked = state.items.find((candidate) => candidate.localId === localId);
+  if (marked?.kind === 'video') void prepareFile(marked);
+  return true;
+}
+
+/** Отправляет отложенный файл: окончательно решает сервер. */
+export function sendSuspected(localId: string): void {
+  const item = state.items.find((candidate) => candidate.localId === localId);
+  if (item?.status !== 'suspected') return;
+  update(localId, { status: 'waiting' });
+  void pump();
+}
+
+export function dismissSuspected(localId: string): void {
+  removeUpload(localId);
+}
+
 export function dismissDuplicate(uploadId: UploadId): void {
   emit({
     ...state,
     duplicates: state.duplicates.filter((entry) => entry.uploadId !== uploadId),
-  });
-}
-
-/** Откладывает файл, который ещё до отправки похож на уже лежащий в воспоминании кадр. */
-export function suspectUpload(localId: string, entry: Omit<SuspectedDuplicate, 'id' | 'at'>): void {
-  const reserved = state.items.some(
-    (item) => item.localId === localId && item.status === 'checking',
-  );
-  if (!reserved) return;
-  const suspected: SuspectedDuplicate = {
-    ...entry,
-    id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    at: Date.now(),
-  };
-  emit({ ...state, suspected: [...state.suspected, suspected] });
-}
-
-/** Отправляет отложенный файл: окончательно решает сервер. */
-export function uploadSuspected(id: string): void {
-  const entry = state.suspected.find((candidate) => candidate.id === id);
-  if (!entry) return;
-  emit({
-    ...state,
-    suspected: state.suspected.filter((candidate) => candidate.id !== id),
-  });
-  beginUploadSession(entry.projectId, 1);
-  enqueueUploads([{ projectId: entry.projectId, ...entry.file }]);
-}
-
-export function dismissSuspected(id: string): void {
-  emit({
-    ...state,
-    suspected: state.suspected.filter((candidate) => candidate.id !== id),
   });
 }
 
@@ -469,7 +450,6 @@ export async function removeProjectUploads(projectId: ProjectId): Promise<void> 
     ...state,
     items: state.items.filter((item) => item.projectId !== projectId),
     duplicates: state.duplicates.filter((entry) => entry.projectId !== projectId),
-    suspected: state.suspected.filter((entry) => entry.projectId !== projectId),
   });
   await Promise.all(
     targets.map((item) =>

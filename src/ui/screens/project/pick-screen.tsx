@@ -14,12 +14,12 @@ import {
   galleryState,
   loadDeviceAssets,
   loadProjects,
+  markSuspected,
   removeUpload,
   reserveUploads,
   resolveDeviceAsset,
   setContribution,
   settleUploadSession,
-  suspectUpload,
 } from '@/functionality';
 import type { Item } from '@/models';
 import type { ProjectId } from '@/types/id';
@@ -406,11 +406,8 @@ export default function PickScreen() {
         // Тот же размер, пропорции и длительность — скорее всего, кадр уже здесь.
         const candidates = known.get(entry.sizeBytes);
         if (candidates && looksSame(candidates, entry)) {
-          suspectUpload(entry.localId, {
-            projectId,
-            fileName: entry.fileName,
-            kind: entry.kind,
-            file: {
+          if (
+            markSuspected(entry.localId, {
               uri: entry.uri,
               previewUri: entry.previewUri,
               fileName: entry.fileName,
@@ -418,8 +415,10 @@ export default function PickScreen() {
               sizeBytes: entry.sizeBytes,
               capturedAt: entry.capturedAt,
               durationSeconds: entry.durationSeconds,
-            },
-          });
+            })
+          ) {
+            filled.add(entry.localId);
+          }
           continue;
         }
         if (budget !== null && entry.sizeBytes > budget) {

@@ -7,7 +7,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   acceptDuplicate,
   dismissDuplicate,
-  dismissSuspected,
   downloadItems,
   loadGallery,
   loadItem,
@@ -30,10 +29,10 @@ import {
   removeUpload,
   retryUpload,
   saveItemsToPhone,
+  sendSuspected,
   shareItem,
   shareText,
   uploadSessionOf,
-  uploadSuspected,
 } from '@/functionality';
 import { canCreateMontage, displayName, itemDate } from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
@@ -127,8 +126,8 @@ export default function ProjectScreen() {
     [uploads.duplicates, projectId],
   );
   const suspected = useMemo(
-    () => uploads.suspected.filter((entry) => entry.projectId === projectId),
-    [uploads.suspected, projectId],
+    () => pending.filter((upload) => upload.status === 'suspected'),
+    [pending],
   );
   // Сервер убирает кадр-дубль из воспоминания: перечитываем галерею, чтобы он исчез.
   useEffect(() => {
@@ -178,11 +177,14 @@ export default function ProjectScreen() {
           upload.kind === 'video' && upload.durationSeconds !== null
             ? duration(upload.durationSeconds)
             : undefined,
-        upload: {
-          progress: progress.total > 0 ? progress.done / progress.total : 0,
-          failed: upload.status === 'failed',
-          onCancel: () => removeUpload(upload.localId),
-        },
+        upload:
+          upload.status === 'suspected'
+            ? { progress: 0, failed: false, duplicate: true }
+            : {
+                progress: progress.total > 0 ? progress.done / progress.total : 0,
+                failed: upload.status === 'failed',
+                onCancel: () => removeUpload(upload.localId),
+              },
         capturedAt: upload.capturedAt ? new Date(upload.capturedAt) : null,
       } satisfies Photo;
     };
@@ -464,14 +466,14 @@ export default function ProjectScreen() {
                             if (itemId) await loadItem(projectId, itemId);
                           }
                         })();
-                        for (const entry of [...suspected]) uploadSuspected(entry.id);
+                        for (const item of suspected) sendSuspected(item.localId);
                       },
                     },
                     {
                       label: t('project.hideDuplicates'),
                       onPress: () => {
                         for (const skip of duplicates) dismissDuplicate(skip.uploadId);
-                        for (const entry of suspected) dismissSuspected(entry.id);
+                        for (const item of suspected) void removeUpload(item.localId);
                       },
                     },
                   ]}

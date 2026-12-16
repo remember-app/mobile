@@ -1,5 +1,5 @@
 import type { ImageSource } from 'expo-image';
-import { Check, CircleX, Star, X } from 'lucide-react-native';
+import { Check, CircleX, Copy, Star, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -14,6 +14,8 @@ import { LabelMark } from '../common/label';
 export type TileUpload = {
   progress: number;
   failed: boolean;
+  /** Похоже на уже лежащий кадр: плитка остаётся, но не отправляется. */
+  duplicate?: boolean;
   onCancel?: () => void;
 };
 
@@ -138,7 +140,9 @@ export function PhotoTile({
       {upload ? (
         <View style={styles.overlay} pointerEvents="none">
           <View style={styles.badge}>
-            {upload.failed ? (
+            {upload.duplicate ? (
+              <Copy size={22} color={theme.color.onFill} strokeWidth={2} />
+            ) : upload.failed ? (
               <CircleX size={24} color={theme.color.danger} />
             ) : (
               <CircularProgress

@@ -269,6 +269,7 @@ export {
   fillUpload,
   localPlaybackOf,
   localPreviewOf,
+  markSuspected,
   onUploaded,
   progressOf,
   pump,
@@ -277,13 +278,11 @@ export {
   removeUpload,
   reserveUploads,
   retryUpload,
-  type SuspectedDuplicate,
+  sendSuspected,
   settleUploadSession,
   subscribeUploads,
-  suspectUpload,
   type UploadsState,
   uploadSessionOf,
-  uploadSuspected,
   uploadsState,
 } from './upload/queue';
 export { uploadFileOnce } from './upload/single';
