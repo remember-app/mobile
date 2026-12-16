@@ -454,15 +454,29 @@ export default function NewMontageScreen() {
         params: { id: projectId, montageId: made.id },
       });
     } catch (failure) {
-      const code = isApiError(failure) ? failure.code : null;
-      const status = isApiError(failure) ? failure.status : null;
-      setError(
-        status === 429
-          ? t('montage.order.tooMany')
-          : code === 'capacity_exceeded'
-            ? t('montage.order.tokensError')
-            : t('montage.order.error'),
-      );
+      const details = isApiError(failure) ? failure.details : null;
+      const reason = details?.reason;
+      if (reason === 'storage') {
+        const needed = typeof details?.needed === 'number' ? details.needed : 0;
+        const free = typeof details?.free === 'number' ? details.free : 0;
+        const missing = Math.max(0, needed - free);
+        if (missing > 0) {
+          setError(null);
+          offerStorage(projectId, missing, () => void submit());
+        } else {
+          setError(t('montage.order.error'));
+        }
+      } else {
+        const code = isApiError(failure) ? failure.code : null;
+        const status = isApiError(failure) ? failure.status : null;
+        setError(
+          status === 429
+            ? t('montage.order.tooMany')
+            : code === 'capacity_exceeded'
+              ? t('montage.order.tokensError')
+              : t('montage.order.error'),
+        );
+      }
       setBusy(false);
     }
   };
