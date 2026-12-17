@@ -41,6 +41,7 @@ type Props = {
   filters: GalleryFiltersValue;
   labels: Label[];
   members: Member[];
+  dates?: readonly Date[];
   filterFields?: GalleryFilterFields;
   onFiltersChange: (value: GalleryFiltersValue) => void;
   primary?: GalleryPrimary;
@@ -65,6 +66,7 @@ export function GalleryHud({
   filters,
   labels,
   members,
+  dates,
   filterFields,
   onFiltersChange,
   primary,
@@ -166,6 +168,7 @@ export function GalleryHud({
           filters={filters}
           labels={labels}
           members={members}
+          dates={dates}
           fields={filterFields}
           onChange={onFiltersChange}
         />

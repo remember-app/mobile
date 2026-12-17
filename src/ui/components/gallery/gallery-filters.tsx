@@ -16,11 +16,13 @@ import {
   displayName,
   type Item,
   isDuplicatesLabel,
+  itemDate,
   type Label,
   type MediaKind,
   type Member,
 } from '@/models';
 import type { LabelId, UserId } from '@/types/id';
+import { fullDay } from '@/ui/format';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Icon, type IconComponent } from '@/ui/kit/primitives/icon';
 import { Text } from '@/ui/kit/primitives/text';
@@ -35,6 +37,8 @@ export type GalleryFiltersValue = {
   orientations: Orientation[];
   labelIds: LabelId[];
   uploaderIds: UserId[];
+  /** Дни съёмки, ключами dateKey: пусто — все дни. */
+  days: string[];
   /** Выключено — скрывать кадры с меткой дублей; включено — показывать только их. */
   duplicates: boolean;
 };
@@ -45,8 +49,27 @@ export const NO_FILTERS: GalleryFiltersValue = {
   orientations: [],
   labelIds: [],
   uploaderIds: [],
+  days: [],
   duplicates: false,
 };
+
+/** Ключ дня в местном времени: по нему день ищется в фильтре дат. */
+export function dateKey(value: Date): string {
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${value.getFullYear()}-${month}-${day}`;
+}
+
+/** Дни, на которые в списке есть кадры, по возрастанию. */
+export function itemDays(items: readonly Item[]): Date[] {
+  const days = new Map<string, Date>();
+  for (const item of items) {
+    const at = itemDate(item);
+    const key = dateKey(at);
+    if (!days.has(key)) days.set(key, at);
+  }
+  return [...days.values()].sort((left, right) => left.getTime() - right.getTime());
+}
 
 export function filterItems(
   items: readonly Item[],
@@ -72,6 +95,7 @@ export function filterItems(
     ) {
       return false;
     }
+    if (filters.days.length > 0 && !filters.days.includes(dateKey(itemDate(item)))) return false;
     // Метка дублей: выключено — помеченные кадры исключены, включено — остаются только они.
     // Явно выбранная метка сильнее: тогда показываем её кадры, иначе выбор давал бы пусто.
     if (duplicatesLabelId !== undefined && !filters.labelIds.includes(duplicatesLabelId)) {
@@ -89,6 +113,7 @@ export function isFiltered(value: GalleryFiltersValue): boolean {
     value.orientations.length > 0 ||
     value.labelIds.length > 0 ||
     value.uploaderIds.length > 0 ||
+    value.days.length > 0 ||
     value.duplicates
   );
 }
@@ -115,12 +140,15 @@ export function GalleryFiltersPanel({
   value,
   labels,
   members,
+  dates,
   fields = ALL_FILTER_FIELDS,
   onChange,
 }: {
   value: GalleryFiltersValue;
   labels: Label[];
   members: Member[];
+  /** Дни, доступные для выбора: без них полоска дат не рисуется. */
+  dates?: readonly Date[];
   fields?: GalleryFilterFields;
   onChange: (next: GalleryFiltersValue) => void;
 }) {
@@ -202,6 +230,37 @@ export function GalleryFiltersPanel({
           onToggle={(orientation) => set('orientations', toggle(value.orientations, orientation))}
         />
       </View>
+      {dates && dates.length > 0 ? (
+        <ScrollRow label={t('filter.dates')}>
+          {dates.map((date, index) => {
+            const previous = dates[index - 1];
+            const nextMonth =
+              previous !== undefined &&
+              (previous.getFullYear() !== date.getFullYear() ||
+                previous.getMonth() !== date.getMonth());
+            const key = dateKey(date);
+            const on = value.days.includes(key);
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="togglebutton"
+                accessibilityLabel={fullDay(date)}
+                accessibilityState={{ checked: on }}
+                onPress={() => set('days', toggle(value.days, key))}
+                style={[
+                  styles.dayCell,
+                  nextMonth && styles.dayGap,
+                  { borderColor: on ? color.paper : 'transparent' },
+                ]}
+              >
+                <Text role="bodySm" tone="paper">
+                  {date.getDate()}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollRow>
+      ) : null}
       {fields.uploaders ? (
         <ScrollRow label={t('filter.uploader')}>
           {members.map((member) => {
@@ -371,6 +430,17 @@ const useStyles = themed(({ color }) =>
       padding: 2,
       borderWidth: 2,
       borderRadius: 12,
+    },
+    dayCell: {
+      width: 40,
+      height: 40,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 2,
+      borderRadius: 12,
+    },
+    dayGap: {
+      marginLeft: space.s2,
     },
   }),
 );

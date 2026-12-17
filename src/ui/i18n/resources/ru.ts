@@ -194,6 +194,7 @@ export const ru: typeof en = {
     orientation: 'Ориентация',
     vertical: 'Вертикальные',
     horizontal: 'Горизонтальные',
+    dates: 'Даты',
     duplicates: 'Дубли',
     labels: 'Лейблы',
     uploader: 'Кто загрузил',

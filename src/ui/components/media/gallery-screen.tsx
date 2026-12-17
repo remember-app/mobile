@@ -50,6 +50,7 @@ export type GalleryHudConfig = {
   onFiltersChange: (value: GalleryFiltersValue) => void;
   labels?: Label[];
   members?: Member[];
+  dates?: readonly Date[];
   filterFields?: GalleryFilterFields;
 };
 
@@ -178,6 +179,7 @@ export function GalleryScreen({
           filters={hud.filters}
           labels={hud.labels ?? []}
           members={hud.members ?? []}
+          dates={hud.dates}
           filterFields={hud.filterFields}
           onFiltersChange={hud.onFiltersChange}
           primary={hud.primary}

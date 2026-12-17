@@ -48,7 +48,7 @@ import type { ProjectId, ProjectItemId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { LoadError } from '@/ui/components/feedback/load-error';
 import { GallerySkeleton } from '@/ui/components/feedback/skeletons';
-import { filterItems } from '@/ui/components/gallery/gallery-filters';
+import { filterItems, itemDays } from '@/ui/components/gallery/gallery-filters';
 import { SelectionActions } from '@/ui/components/gallery/selection-actions';
 import { SelectionBar } from '@/ui/components/gallery/selection-bar';
 import { useGalleryFilters } from '@/ui/components/gallery/use-gallery-filters';
@@ -191,6 +191,8 @@ export default function ProjectScreen() {
     if (duplicatesLabelId === undefined) return items;
     return items.filter((item) => item.labelIds.includes(duplicatesLabelId) === filters.duplicates);
   }, [duplicatesLabelId, filters, gallery.items]);
+  // Дни, на которые есть кадры воспоминания: из них собирается полоска дат в фильтрах.
+  const dates = useMemo(() => itemDays(gallery.items), [gallery.items]);
 
   // Загрузка и кадр — это одна запись списка: пока загрузка жива, она показывает свой кадр,
   // поэтому место не меняется ни по ходу отправки, ни после неё.
@@ -548,6 +550,7 @@ export default function ProjectScreen() {
             filterFields: { labels: true, uploaders: true, duplicates: true },
             labels: labels.labels,
             members: members.members,
+            dates,
             bottom: insets.bottom + space.s3,
             selectionTools: (
               <>

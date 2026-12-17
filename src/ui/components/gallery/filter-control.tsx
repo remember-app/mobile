@@ -14,7 +14,8 @@ import {
   type GalleryFiltersValue,
 } from './gallery-filters';
 
-const HEIGHT = 288;
+const ROW = 68;
+const BASE = 152;
 
 export function FilterControl({
   chrome,
@@ -25,6 +26,7 @@ export function FilterControl({
   filters,
   labels,
   members,
+  dates,
   fields = ALL_FILTER_FIELDS,
   onChange,
 }: {
@@ -36,18 +38,23 @@ export function FilterControl({
   filters: GalleryFiltersValue;
   labels: Label[];
   members: Member[];
+  dates?: readonly Date[];
   fields?: GalleryFilterFields;
   onChange: (value: GalleryFiltersValue) => void;
 }) {
   const { t } = useTranslation();
   const { color } = useTheme();
+  // Высота панели зависит от того, сколько полосок в ней реально есть.
+  const strips =
+    (dates && dates.length > 0 ? 1 : 0) + (fields.uploaders ? 1 : 0) + (fields.labels ? 1 : 0);
+  const height = BASE + ROW * strips;
   const left = useAnimatedStyle(() => ({
     opacity: chrome.value,
     transform: [{ translateX: (1 - chrome.value) * -72 }],
   }));
   const block = useAnimatedStyle(() => ({
     width: 52 + (full - 52) * anim.value,
-    height: 52 + (HEIGHT - 52) * anim.value,
+    height: 52 + (height - 52) * anim.value,
   }));
   const icon = useAnimatedStyle(() => ({ opacity: 1 - anim.value }));
   const content = useAnimatedStyle(() => ({ opacity: anim.value }));
@@ -74,6 +81,7 @@ export function FilterControl({
               value={filters}
               labels={labels}
               members={members}
+              dates={dates}
               fields={fields}
               onChange={onChange}
             />

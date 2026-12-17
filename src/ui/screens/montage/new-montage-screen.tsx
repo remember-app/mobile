@@ -47,6 +47,7 @@ import {
   filterItems,
   type GalleryFiltersValue,
   isFiltered,
+  itemDays,
   NO_FILTERS,
 } from '@/ui/components/gallery/gallery-filters';
 import { GalleryViewer, useGalleryViewer } from '@/ui/components/media/gallery-viewer';
@@ -265,6 +266,7 @@ export default function NewMontageScreen() {
 
   const included = useMemo(() => new Set(draft.includeItemIds), [draft.includeItemIds]);
   const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
+  const dates = useMemo(() => itemDays(gallery.items), [gallery.items]);
 
   const shots = useMemo(() => {
     const visible = filterItems(gallery.items, filters, duplicatesLabelId);
@@ -676,6 +678,7 @@ export default function NewMontageScreen() {
             filters={filters}
             labels={labels.labels}
             members={members.members}
+            dates={dates}
             fields={{ labels: true, uploaders: true, duplicates: true }}
             onChange={setFilters}
           />

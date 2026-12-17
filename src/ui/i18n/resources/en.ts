@@ -193,6 +193,7 @@ export const en = {
     orientation: 'Orientation',
     vertical: 'Vertical',
     horizontal: 'Horizontal',
+    dates: 'Dates',
     duplicates: 'Duplicates',
     labels: 'Labels',
     uploader: 'Uploaded by',
