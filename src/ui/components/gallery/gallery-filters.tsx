@@ -250,7 +250,7 @@ export function GalleryFiltersPanel({
                 style={[
                   styles.dayCell,
                   nextMonth && styles.dayGap,
-                  { borderColor: on ? color.paper : 'transparent' },
+                  { borderColor: on ? color.paper : color.line },
                 ]}
               >
                 <Text role="bodySm" tone="paper">
@@ -438,6 +438,7 @@ const useStyles = themed(({ color }) =>
       justifyContent: 'center',
       borderWidth: 2,
       borderRadius: 12,
+      backgroundColor: color.surface,
     },
     dayGap: {
       marginLeft: space.s2,
