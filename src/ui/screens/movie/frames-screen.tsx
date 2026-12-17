@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadGallery, loadLabels, loadMembers, loadMovies } from '@/functionality';
-import { montageItems } from '@/models';
+import { isDuplicatesLabel, montageItems } from '@/models';
 import type { ProjectId } from '@/types/id';
 import { filterItems } from '@/ui/components/gallery/gallery-filters';
 import { useGalleryFilters } from '@/ui/components/gallery/use-gallery-filters';
@@ -45,9 +45,13 @@ export default function MovieFramesScreen() {
     () => new Set(movie?.montage?.journal.directing?.usedItemIds ?? []),
     [movie],
   );
+  const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
   const items = useMemo(
-    () => (movie?.montage ? filterItems(montageItems(movie.montage, gallery.items), filters) : []),
-    [filters, gallery.items, movie],
+    () =>
+      movie?.montage
+        ? filterItems(montageItems(movie.montage, gallery.items), filters, duplicatesLabelId)
+        : [],
+    [duplicatesLabelId, filters, gallery.items, movie],
   );
 
   const media = useGalleryMedia(items);

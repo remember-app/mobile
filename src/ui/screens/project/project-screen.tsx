@@ -187,14 +187,7 @@ export default function ProjectScreen() {
 
   const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
   const visibleOf = useCallback(
-    (items: readonly Item[]) => {
-      const filtered = filterItems(items, filters);
-      // Выключенная кнопка дублей исключает помеченные кадры, включённая — оставляет только их.
-      if (duplicatesLabelId === undefined) return filtered;
-      return filtered.filter(
-        (item) => item.labelIds.includes(duplicatesLabelId) === filters.duplicates,
-      );
-    },
+    (items: readonly Item[]) => filterItems(items, filters, duplicatesLabelId),
     [duplicatesLabelId, filters],
   );
   const visibleItems = useMemo(() => visibleOf(gallery.items), [gallery.items, visibleOf]);

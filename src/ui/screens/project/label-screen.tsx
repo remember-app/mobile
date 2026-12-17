@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadLabels, loadMembers, refreshGalleryAll } from '@/functionality';
-import { displayName } from '@/models';
+import { displayName, isDuplicatesLabel } from '@/models';
 import type { LabelId, ProjectId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { LabelMark } from '@/ui/components/common/label';
@@ -48,7 +48,11 @@ export default function LabelScreen() {
     void loadMembers(projectId).catch(() => undefined);
   }, [projectId]);
 
-  const filtered = useMemo(() => filterItems(gallery.items, filters), [gallery.items, filters]);
+  const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
+  const filtered = useMemo(
+    () => filterItems(gallery.items, filters, duplicatesLabelId),
+    [duplicatesLabelId, filters, gallery.items],
+  );
   const media = useGalleryMedia(filtered);
   const photos = useMemo<Photo[]>(
     () =>

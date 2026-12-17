@@ -13,6 +13,7 @@ import {
   refreshSession,
 } from '@/functionality';
 import { analyzeItems, previewAnalysis } from '@/integrations/api';
+import { isDuplicatesLabel } from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { filterItems } from '@/ui/components/gallery/gallery-filters';
@@ -65,13 +66,15 @@ export default function AnalyzeScreen() {
     };
   }, [projectId]);
 
+  const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
   const items = useMemo(
     () =>
       filterItems(
         gallery.items.filter((item) => item.analysis === null),
         filters,
+        duplicatesLabelId,
       ),
-    [filters, gallery.items],
+    [duplicatesLabelId, filters, gallery.items],
   );
 
   const media = useGalleryMedia(items);

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadGallery, loadLabels, loadMembers, loadMontages } from '@/functionality';
-import { montageItems } from '@/models';
+import { isDuplicatesLabel, montageItems } from '@/models';
 import type { ProjectId } from '@/types/id';
 import { filterItems } from '@/ui/components/gallery/gallery-filters';
 import { useGalleryFilters } from '@/ui/components/gallery/use-gallery-filters';
@@ -43,9 +43,11 @@ export default function DirectingJournalScreen() {
     void loadMembers(projectId).catch(() => undefined);
   }, [projectId]);
 
+  const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
   const items = useMemo(
-    () => (montage ? filterItems(montageItems(montage, gallery.items), filters) : []),
-    [filters, gallery.items, montage],
+    () =>
+      montage ? filterItems(montageItems(montage, gallery.items), filters, duplicatesLabelId) : [],
+    [duplicatesLabelId, filters, gallery.items, montage],
   );
 
   const media = useGalleryMedia(items);

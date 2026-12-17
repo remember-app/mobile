@@ -496,7 +496,7 @@ export default function PickScreen() {
                 },
                 filters,
                 onFiltersChange: setFilters,
-                filterFields: { labels: false, uploaders: false },
+                filterFields: { labels: false, uploaders: false, duplicates: false },
                 bottom: insets.bottom + space.s3,
               }}
               padding={{ top: insets.top + 60, bottom: insets.bottom + 76 }}

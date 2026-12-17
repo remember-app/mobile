@@ -39,7 +39,7 @@ export type GalleryFiltersValue = {
   uploaderIds: UserId[];
   /** Дни съёмки, ключами dateKey: пусто — все дни. */
   days: string[];
-  /** Выключено — скрывать кадры с меткой дублей; включено — показывать только их. */
+  /** Выключено — скрывать кадры с меткой дублей; включено — показывать вместе со всеми. */
   duplicates: boolean;
 };
 
@@ -98,11 +98,15 @@ export function filterItems(
       return false;
     }
     if (filters.days.length > 0 && !filters.days.includes(dateKey(itemDate(item)))) return false;
-    // Метка дублей: выключено — помеченные кадры исключены, включено — остаются только они.
-    // Явно выбранная метка сильнее: тогда показываем её кадры, иначе выбор давал бы пусто.
-    if (duplicatesLabelId !== undefined && !filters.labelIds.includes(duplicatesLabelId)) {
-      const marked = item.labelIds.includes(duplicatesLabelId);
-      if (marked !== filters.duplicates) return false;
+    // Кнопка дублей: выключена — помеченные кадры исключены, включена — показываются как все.
+    // Явно выбранная метка сильнее: тогда показываем только её кадры, даже с выключенной кнопкой.
+    if (
+      duplicatesLabelId !== undefined &&
+      !filters.duplicates &&
+      !filters.labelIds.includes(duplicatesLabelId) &&
+      item.labelIds.includes(duplicatesLabelId)
+    ) {
+      return false;
     }
     return true;
   });
@@ -136,6 +140,7 @@ export type GalleryFilterFields = {
 export const ALL_FILTER_FIELDS: GalleryFilterFields = {
   labels: true,
   uploaders: true,
+  duplicates: true,
 };
 
 export function GalleryFiltersPanel({
