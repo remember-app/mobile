@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, CopySlash, Tag, Trash2 } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -79,6 +79,7 @@ import {
 import { ScreenLogoButton } from '@/ui/kit/chrome/backdrop';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { IconButton } from '@/ui/kit/controls/button';
+import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { Missing } from '@/ui/screens/chrome';
 import { space } from '@/ui/theme';
 
@@ -185,12 +186,31 @@ export default function ProjectScreen() {
   }, [duplicates.length, projectId]);
 
   const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
-  const visibleItems = useMemo(() => {
-    const items = filterItems(gallery.items, filters);
-    // Выключенная кнопка дублей исключает помеченные кадры, включённая — оставляет только их.
-    if (duplicatesLabelId === undefined) return items;
-    return items.filter((item) => item.labelIds.includes(duplicatesLabelId) === filters.duplicates);
-  }, [duplicatesLabelId, filters, gallery.items]);
+  const visibleOf = useCallback(
+    (items: readonly Item[]) => {
+      const filtered = filterItems(items, filters);
+      // Выключенная кнопка дублей исключает помеченные кадры, включённая — оставляет только их.
+      if (duplicatesLabelId === undefined) return filtered;
+      return filtered.filter(
+        (item) => item.labelIds.includes(duplicatesLabelId) === filters.duplicates,
+      );
+    },
+    [duplicatesLabelId, filters],
+  );
+  const visibleItems = useMemo(() => visibleOf(gallery.items), [gallery.items, visibleOf]);
+  // Полный список воспоминания: операции «всё» и фильтры считаются по нему, а не по загруженной странице.
+  const complete = gallery.status === 'ready' && gallery.nextCursor === null;
+  const [loadingAll, setLoadingAll] = useState(false);
+  useEffect(() => {
+    if (!isFiltered(filters) || complete) {
+      setLoadingAll(false);
+      return;
+    }
+    setLoadingAll(true);
+    void refreshGalleryAll(projectId)
+      .catch(() => undefined)
+      .finally(() => setLoadingAll(false));
+  }, [complete, filters, projectId]);
   // Даты берём у самого воспоминания: иначе доступны только дни из уже подгруженных кадров.
   const eventStart = project?.eventStart;
   const eventEnd = project?.eventEnd;
@@ -384,7 +404,7 @@ export default function ProjectScreen() {
     selection.toggle(id);
   };
   const allSelected =
-    gallery.items.length > 0 && gallery.items.every((item) => selection.has(item.id));
+    complete && visibleItems.length > 0 && visibleItems.every((item) => selection.has(item.id));
 
   const toggleDuplicates = async () => {
     if (duplicatesOnRef.current) {
@@ -394,15 +414,17 @@ export default function ProjectScreen() {
     }
     savedKinds.current = filters.kinds;
     setDuplicatesOn(true);
-    setFilters({ ...filters, kinds: ['photo'] });
+    const nextFilters = { ...filters, kinds: ['photo'] as MediaKind[] };
+    setFilters(nextFilters);
     let items: Item[];
     try {
       items = await refreshGalleryAll(projectId);
     } catch {
-      items = gallery.items;
+      return;
     }
     if (!duplicatesOnRef.current) return;
-    duplicatePool.current = items.filter((item) => item.kind === 'photo');
+    // Дубли ищем среди полного набора, прошедшего текущие фильтры.
+    duplicatePool.current = filterItems(items, nextFilters, duplicatesLabelId);
     selection.replace(nearDuplicateExtras(duplicatePool.current, thresholdRef.current));
   };
   const changeDuplicateThreshold = (value: number) => {
@@ -417,9 +439,9 @@ export default function ProjectScreen() {
       selection.clear();
       return;
     }
-    void refreshGalleryAll(projectId).then((items) => {
-      selection.replace(items.map((item) => item.id));
-    });
+    void refreshGalleryAll(projectId)
+      .then((items) => selection.replace(visibleOf(items).map((item) => item.id)))
+      .catch(() => undefined);
   };
   const chosen = () => gallery.items.filter((item) => selection.has(item.id));
   const saveSelected = async () => {
@@ -664,8 +686,16 @@ export default function ProjectScreen() {
               <LoadError onRetry={() => void loadGallery(projectId, true)} />
             ) : (
               <>
-                <View style={[styles.emptyFill, { paddingTop: top, paddingBottom: bottom }]} />
-                {empty ? <ScreenLogoButton label={t('project.add')} onPress={pick} /> : null}
+                <View style={[styles.emptyFill, { paddingTop: top, paddingBottom: bottom }]}>
+                  {loadingAll ? (
+                    <View style={styles.centre}>
+                      <CircularSpinner size={28} />
+                    </View>
+                  ) : null}
+                </View>
+                {empty && !loadingAll ? (
+                  <ScreenLogoButton label={t('project.add')} onPress={pick} />
+                ) : null}
               </>
             )
           }
@@ -681,6 +711,11 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     paddingHorizontal: space.s6,
+  },
+  centre: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sideBar: {
     position: 'absolute',

@@ -3,7 +3,7 @@ import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { loadGallery, loadLabels, loadMembers } from '@/functionality';
+import { loadLabels, loadMembers, refreshGalleryAll } from '@/functionality';
 import { displayName } from '@/models';
 import type { LabelId, ProjectId } from '@/types/id';
 import { goBack } from '@/ui/back';
@@ -43,7 +43,8 @@ export default function LabelScreen() {
 
   useEffect(() => {
     void loadLabels(projectId);
-    void loadGallery(projectId);
+    // Метка может стоять на кадрах с любой страницы, а не только на первых пятидесяти.
+    void refreshGalleryAll(projectId).catch(() => undefined);
     void loadMembers(projectId).catch(() => undefined);
   }, [projectId]);
 
@@ -105,7 +106,7 @@ export default function LabelScreen() {
         padding={{ top: insets.top + 60, bottom: insets.bottom + 76 }}
         empty={
           gallery.status === 'error' ? (
-            <LoadError onRetry={() => void loadGallery(projectId, true)} />
+            <LoadError onRetry={() => void refreshGalleryAll(projectId).catch(() => undefined)} />
           ) : null
         }
         author={displayName(account?.name, account?.username) || undefined}

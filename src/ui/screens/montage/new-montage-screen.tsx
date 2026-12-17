@@ -496,7 +496,9 @@ export default function NewMontageScreen() {
   const emptyShots = index === 2 && draft.includeItemIds.length === 0;
   const selectAllShots = () => {
     void refreshGalleryAll(projectId).then((items) => {
-      change({ includeItemIds: items.map((item) => item.id) });
+      // Выбираем всё, что проходит текущие фильтры, а не скрытое ими.
+      const visible = filterItems(items, filters, duplicatesLabelId);
+      change({ includeItemIds: visible.map((item) => item.id) });
     });
   };
   const next = () => {

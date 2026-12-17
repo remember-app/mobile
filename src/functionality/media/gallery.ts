@@ -151,10 +151,13 @@ export async function loadMoreGallery(projectId: ProjectId): Promise<void> {
       const page = await listGallery(requireToken(), projectId, {
         cursor: current.nextCursor ?? undefined,
       });
-      const seen = new Set(current.items.map((item) => item.id));
+      const now = galleryState(projectId);
+      // Пока страница ехала, список могли догрузить целиком — тогда эта страница лишняя.
+      if (now.nextCursor !== current.nextCursor) return;
+      const seen = new Set(now.items.map((item) => item.id));
       emit(projectId, {
         status: 'ready',
-        items: [...current.items, ...page.items.filter((item) => !seen.has(item.id))],
+        items: [...now.items, ...page.items.filter((item) => !seen.has(item.id))],
         nextCursor: page.nextCursor,
         error: null,
       });

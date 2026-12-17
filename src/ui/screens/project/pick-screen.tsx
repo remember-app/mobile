@@ -16,6 +16,7 @@ import {
   loadProjects,
   markSuspected,
   promptContribution,
+  refreshGalleryAll,
   removeUpload,
   reserveUploads,
   resolveDeviceAsset,
@@ -120,7 +121,14 @@ export default function PickScreen() {
     : null;
   const availableRef = useRef(available);
   availableRef.current = available;
-  const from = project?.eventStart ? project.eventStart.getTime() : null;
+  // Даты воспоминания — целые дни: утро первого дня входит так же, как и весь последний.
+  const from = project?.eventStart
+    ? new Date(
+        project.eventStart.getFullYear(),
+        project.eventStart.getMonth(),
+        project.eventStart.getDate(),
+      ).getTime()
+    : null;
   // Конец мероприятия — это день, а не мгновение в его начале: последний день входит целиком.
   const to = project?.eventEnd
     ? new Date(
@@ -240,7 +248,8 @@ export default function PickScreen() {
   const selectAll = () => {
     allSelected.current = true;
     setSelecting(true);
-    const picked = ordered.filter(inDates);
+    // Выбираем всё за даты воспоминания, что проходит текущие фильтры.
+    const picked = visible.filter(inDates);
     selection.replace(picked.map((asset) => asset.id));
     if (picked.length > 0) {
       requestAnimationFrame(() => measureTile.current?.(0, () => undefined));
@@ -326,13 +335,13 @@ export default function PickScreen() {
       );
       const filled = new Set<string>();
       // Уже загруженные кадры, сгруппированные по размеру файла: дешёвая проверка на дубль.
+      // Сверяем весь набор воспоминания, а не только страницу, которую успели загрузить.
       const known = new Map<number, Item[]>();
-      if (galleryState(projectId).status === 'ready') {
-        for (const item of galleryState(projectId).items) {
-          const list = known.get(item.media.bytes);
-          if (list) list.push(item);
-          else known.set(item.media.bytes, [item]);
-        }
+      const all = await refreshGalleryAll(projectId).catch(() => galleryState(projectId).items);
+      for (const item of all) {
+        const list = known.get(item.media.bytes);
+        if (list) list.push(item);
+        else known.set(item.media.bytes, [item]);
       }
       const looksSame = (items: Item[], entry: Resolved): boolean =>
         items.some((item) => {

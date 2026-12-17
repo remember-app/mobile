@@ -213,7 +213,7 @@ export const en = {
     denied: 'No access to photos',
     settings: 'Open settings',
     addCount: 'Add {{count}}',
-    selectAll: "Select All",
+    selectAll: 'Select All',
     checkFailed: 'Could not refresh the items',
     contributionMessage: 'Will you add more, or is that everything?',
   },
