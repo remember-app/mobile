@@ -18,8 +18,7 @@ export function tileOf(item: Item, media?: GalleryMedia): Photo {
     viewerSource: (item.kind === 'photo' ? media?.large[item.id] : undefined) ?? middle ?? small,
     original: null,
     video: item.kind === 'video',
-    playbackUrl:
-      item.kind === 'video' ? (localPlaybackOf(item.id) ?? media?.playback[item.id]) : null,
+    playbackUrl: item.kind === 'video' ? (localPlaybackOf(item.id) ?? null) : null,
     note:
       item.kind === 'video' && item.media.meta.duration !== null
         ? duration(item.media.meta.duration)
@@ -41,8 +40,7 @@ export function viewerOf(item: Item, media?: GalleryMedia): ViewerPhoto {
     thumb: small ?? middle,
     original: null,
     video: item.kind === 'video',
-    playbackUrl:
-      item.kind === 'video' ? (localPlaybackOf(item.id) ?? media?.playback[item.id]) : null,
+    playbackUrl: item.kind === 'video' ? (localPlaybackOf(item.id) ?? null) : null,
     width: item.media.meta.dimensions?.width,
     height: item.media.meta.dimensions?.height,
     capturedAt: itemDate(item),

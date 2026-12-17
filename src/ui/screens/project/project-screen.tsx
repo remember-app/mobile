@@ -19,13 +19,11 @@ import {
   loadMoreGallery,
   loadMovies,
   loadProjects,
-  localPlaybackOf,
   localPreviewOf,
   nearDuplicateExtras,
   onUploaded,
   progressOf,
   refreshGalleryAll,
-  refreshItem,
   removeItem,
   removeItems,
   removeProjectUploads,
@@ -482,13 +480,6 @@ export default function ProjectScreen() {
             if (photo.upload?.failed) {
               retryUpload(photo.id);
               return;
-            }
-            if (
-              photo.video &&
-              photo.upload === undefined &&
-              localPlaybackOf(photo.id) === undefined
-            ) {
-              await refreshItem(projectId, photo.id as ProjectItemId).catch(() => undefined);
             }
             setOpen({ index, rect });
           }}

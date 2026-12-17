@@ -15,6 +15,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { playbackLink } from '@/functionality';
 import { IconButton } from '@/ui/kit/controls/button';
 import { Image } from '@/ui/kit/primitives/image';
 import { radius, space, useTheme } from '@/ui/theme';
@@ -71,10 +72,37 @@ export function VideoFrame({
   speed: number;
   onSpeedChange: (value: boolean) => void;
 }) {
-  const uri = photo.playbackUrl ?? null;
+  const [uri, setUri] = useState<string | null>(photo.playbackUrl ?? null);
+  const retried = useRef(false);
   const videoBox = boxFor(mediaSize(photo), width, height);
   const poster = photo.thumb ?? photo.source;
   const { zoomed, pinch, move, zoomStyle } = useZoom({ width, height, info, onZoomed });
+
+  useEffect(() => {
+    retried.current = false;
+    if (!active || !photo.projectId) return;
+    const known = photo.playbackUrl;
+    // Локальный файл (своя свежая загрузка) не требует ссылки с сервера.
+    if (known && !/^https?:\/\//i.test(known)) {
+      setUri(known);
+      return;
+    }
+    let live = true;
+    void playbackLink(photo.projectId, photo.id).then((fresh) => {
+      if (live && fresh) setUri(fresh);
+    });
+    return () => {
+      live = false;
+    };
+  }, [active, photo.id, photo.projectId, photo.playbackUrl]);
+
+  const reload = useCallback(() => {
+    if (retried.current || !photo.projectId) return;
+    retried.current = true;
+    void playbackLink(photo.projectId, photo.id, true).then((fresh) => {
+      if (fresh) setUri(fresh);
+    });
+  }, [photo.id, photo.projectId]);
 
   const { openInfo, closeInfo, dismiss } = verticalGestures({
     height,
@@ -177,6 +205,7 @@ export function VideoFrame({
             onMutedChange={onMutedChange}
             speed={speed}
             zoomStyle={zoomStyle}
+            onFailed={reload}
           />
         ) : !poster ? (
           <View style={videoBox} />
@@ -198,6 +227,7 @@ function Video({
   onMutedChange,
   speed,
   zoomStyle,
+  onFailed,
 }: {
   uri: string;
   box: Box;
@@ -210,6 +240,7 @@ function Video({
   onMutedChange: (value: boolean) => void;
   speed: number;
   zoomStyle: AnimatedStyle<ViewStyle>;
+  onFailed: () => void;
 }) {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -222,6 +253,18 @@ function Video({
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
     setPlaying(isPlaying);
   });
+
+  useEventListener(player, 'statusChange', ({ status }) => {
+    if (status === 'error') onFailed();
+  });
+
+  const source = useRef(uri);
+  useEffect(() => {
+    if (source.current === uri) return;
+    source.current = uri;
+    player.replace(uri);
+    player.play();
+  }, [player, uri]);
 
   useEffect(() => {
     player.muted = muted;

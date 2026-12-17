@@ -2,13 +2,44 @@ import { onSignOut, requireToken } from '@/functionality/auth/session';
 import { itemLinks } from '@/integrations/api';
 import { cachedFile, keepFile } from '@/integrations/files/media-cache';
 import { hasVariant, type Item, type ItemLinkVariant } from '@/models';
+import type { ProjectId, ProjectItemId } from '@/types/id';
 
 type Link = { url: string; expiresAt: number };
 
 const links = new Map<string, Link>();
 const inFlight = new Map<string, Promise<string | null>>();
 
-const keyOf = (item: Item, variant: ItemLinkVariant): string => `${item.id}:${variant}`;
+// Ссылка на проигрываемый ролик живёт меньше, чем долгий просмотр: обновляем заранее.
+const PLAYBACK_MARGIN_MS = 120_000;
+
+function linkFor(
+  projectId: ProjectId,
+  itemId: ProjectItemId,
+  variant: ItemLinkVariant,
+  force: boolean,
+  marginMs: number,
+): Promise<string | null> {
+  const key = `${itemId}:${variant}`;
+  if (force) links.delete(key);
+  const known = links.get(key);
+  if (known && known.expiresAt > Date.now() + marginMs) return Promise.resolve(known.url);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const request = itemLinks(requireToken(), projectId, [{ itemId, variant }])
+    .then((issued) => {
+      const fresh = issued.find((entry) => entry.variant === variant);
+      if (!fresh) return null;
+      links.set(key, { url: fresh.url, expiresAt: new Date(fresh.expiresAt).getTime() });
+      return fresh.url;
+    })
+    .catch((error) => {
+      console.warn(`link for ${itemId} ${variant} could not be issued:`, error);
+      return null;
+    })
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, request);
+  return request;
+}
 
 export function previewLink(item: Item, size: 'small' | 'middle'): string | null {
   return item.links[size];
@@ -20,26 +51,16 @@ export function resolveLink(
   force = false,
 ): Promise<string | null> {
   if (!hasVariant(item, variant)) return Promise.resolve(null);
-  const key = keyOf(item, variant);
-  if (force) links.delete(key);
-  const known = links.get(key);
-  if (known && known.expiresAt > Date.now() + 30_000) return Promise.resolve(known.url);
-  const running = inFlight.get(key);
-  if (running) return running;
-  const request = itemLinks(requireToken(), item.projectId, [{ itemId: item.id, variant }])
-    .then((issued) => {
-      const fresh = issued.find((entry) => entry.variant === variant);
-      if (!fresh) return null;
-      links.set(key, { url: fresh.url, expiresAt: new Date(fresh.expiresAt).getTime() });
-      return fresh.url;
-    })
-    .catch((error) => {
-      console.warn(`link for ${item.id} ${variant} could not be issued:`, error);
-      return null;
-    })
-    .finally(() => inFlight.delete(key));
-  inFlight.set(key, request);
-  return request;
+  return linkFor(item.projectId, item.id, variant, force, 30_000);
+}
+
+/** Ссылка на ролик — в момент открытия: к этому времени прежняя уже могла протухнуть. */
+export function playbackLink(
+  projectId: ProjectId,
+  itemId: ProjectItemId,
+  force = false,
+): Promise<string | null> {
+  return linkFor(projectId, itemId, 'playback', force, PLAYBACK_MARGIN_MS);
 }
 
 function mediaIdOf(item: Item, variant: ItemLinkVariant): string | null {

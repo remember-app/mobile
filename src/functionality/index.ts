@@ -113,6 +113,7 @@ export {
   cachedVariant,
   forgetLinks,
   keepVariant,
+  playbackLink,
   previewLink,
   resolveLink,
 } from './media/source';
