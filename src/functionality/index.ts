@@ -116,6 +116,7 @@ export {
   playbackLink,
   previewLink,
   resolveLink,
+  resolveLinks,
 } from './media/source';
 export {
   createMontage,

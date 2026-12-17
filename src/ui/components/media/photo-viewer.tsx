@@ -164,6 +164,10 @@ export function PhotoViewer({
   const layout = viewerLayout(width, height, insets);
   const hudBelow = layout.hudTop + insets.top + 56;
   const startTop = (height - startBox.height) / 2;
+  // Страницы живут окном вокруг текущего кадра: листание соседних не требует
+  // монтировать все кадры воспоминания.
+  const from = Math.max(0, index - 2);
+  const to = Math.min(viewPhotos.length - 1, index + 2);
   const grows = Boolean(origin && cover);
   const canInfo = Boolean(renderInfo);
   const [phase, setPhase] = useState<Phase>(grows ? 'entering' : 'open');
@@ -562,56 +566,59 @@ export function PhotoViewer({
           }}
           style={StyleSheet.absoluteFill}
         >
-          {viewPhotos.map((photo, at) => (
-            <View key={photo.id} style={{ width, height }}>
-              {Math.abs(at - index) <= 2 ? (
-                photo.video ? (
-                  <VideoFrame
-                    photo={photo}
-                    width={width}
-                    height={height}
-                    layout={layout}
-                    dragY={dragY}
-                    lift={lift}
-                    hudFade={barFade}
-                    hudStyle={barStyle}
-                    info={info}
-                    canInfo={canInfo}
-                    onInfo={setInfo}
-                    onDismiss={leave}
-                    reveal={reveal}
-                    onTap={() => setChrome((shown) => !shown)}
-                    onZoomed={setZoomed}
-                    active={at === index}
-                    visible={chrome && !zoomed && at === index && !scrolling}
-                    muted={muted}
-                    onMutedChange={setMuted}
-                    speed={speedMode ? 2 : 1}
-                    onSpeedChange={setSpeedMode}
-                  />
-                ) : (
-                  <Zoomable
-                    source={photo.source}
-                    hd={at === hdIndex ? (photo.original ?? details[photo.id] ?? null) : null}
-                    group={photo.projectId}
-                    media={mediaSize(photo)}
-                    width={width}
-                    height={height}
-                    dragY={dragY}
-                    lift={lift}
-                    hudFade={barFade}
-                    info={info}
-                    canInfo={canInfo}
-                    onInfo={setInfo}
-                    onZoomed={setZoomed}
-                    onDismiss={leave}
-                    reveal={reveal}
-                    onTap={() => setChrome((shown) => !shown)}
-                  />
-                )
-              ) : null}
-            </View>
-          ))}
+          <View style={{ width: width * viewPhotos.length, height }}>
+            {viewPhotos.slice(from, to + 1).map((photo, offset) => {
+              const at = from + offset;
+              return (
+                <View key={photo.id} style={[styles.page, { left: at * width, width, height }]}>
+                  {photo.video ? (
+                    <VideoFrame
+                      photo={photo}
+                      width={width}
+                      height={height}
+                      layout={layout}
+                      dragY={dragY}
+                      lift={lift}
+                      hudFade={barFade}
+                      hudStyle={barStyle}
+                      info={info}
+                      canInfo={canInfo}
+                      onInfo={setInfo}
+                      onDismiss={leave}
+                      reveal={reveal}
+                      onTap={() => setChrome((shown) => !shown)}
+                      onZoomed={setZoomed}
+                      active={at === index}
+                      visible={chrome && !zoomed && at === index && !scrolling}
+                      muted={muted}
+                      onMutedChange={setMuted}
+                      speed={speedMode ? 2 : 1}
+                      onSpeedChange={setSpeedMode}
+                    />
+                  ) : (
+                    <Zoomable
+                      source={photo.source}
+                      hd={at === hdIndex ? (photo.original ?? details[photo.id] ?? null) : null}
+                      group={photo.projectId}
+                      media={mediaSize(photo)}
+                      width={width}
+                      height={height}
+                      dragY={dragY}
+                      lift={lift}
+                      hudFade={barFade}
+                      info={info}
+                      canInfo={canInfo}
+                      onInfo={setInfo}
+                      onZoomed={setZoomed}
+                      onDismiss={leave}
+                      reveal={reveal}
+                      onTap={() => setChrome((shown) => !shown)}
+                    />
+                  )}
+                </View>
+              );
+            })}
+          </View>
         </Animated.ScrollView>
       </Animated.View>
       <Animated.View
@@ -841,6 +848,10 @@ const styles = StyleSheet.create({
   },
   flight: {
     position: 'absolute',
+  },
+  page: {
+    position: 'absolute',
+    top: 0,
   },
   info: {
     position: 'absolute',

@@ -167,10 +167,12 @@ function tracked(key: string, run: () => Promise<string | null>): Promise<string
   return promise;
 }
 
-const TRIM_AFTER_BYTES = 32 * 1024 * 1024;
 const TRIM_CHUNK = 80;
 
-let writtenSinceTrim = 0;
+// Занятое место ведём счётчиком: обход папки дорогой и нужен только когда пора подрезать.
+let knownBytes: number | null = null;
+let unwalkedBytes = 0;
+let measuring = false;
 let trimming = false;
 
 const yieldToUi = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -184,41 +186,68 @@ function sizeOf(file: File): number {
   }
 }
 
-/** Учёт записанного без обхода кэша: обход дорогой, поэтому запускается не на каждый файл. */
-function noteWritten(size: number): void {
-  writtenSinceTrim += size;
-  if (writtenSinceTrim < TRIM_AFTER_BYTES || trimming) return;
-  writtenSinceTrim = 0;
-  trimming = true;
-  void trimCache().finally(() => {
-    trimming = false;
-  });
+type CacheEntry = { file: File; size: number; at: number };
+
+/** Обход идёт кусками между кадрами: папка кеша целиком вешает анимацию. */
+async function collect(): Promise<CacheEntry[]> {
+  const files: File[] = [];
+  const folders = [root()];
+  while (folders.length > 0) {
+    const folder = folders.pop();
+    if (!folder) break;
+    for (const entry of folder.list()) {
+      if (entry instanceof Directory) folders.push(entry);
+      else if (entry instanceof File) files.push(entry);
+    }
+    await yieldToUi();
+  }
+  const entries: CacheEntry[] = [];
+  for (let index = 0; index < files.length; index += 1) {
+    const file = files[index];
+    if (!file) continue;
+    const info = file.info();
+    entries.push({ file, size: info.size ?? 0, at: info.modificationTime ?? 0 });
+    if (index % TRIM_CHUNK === TRIM_CHUNK - 1) await yieldToUi();
+  }
+  return entries;
 }
 
-/** Подрезка идёт кусками между кадрами: обход всех файлов разом вешает анимацию. */
+function noteWritten(size: number): void {
+  if (knownBytes === null) {
+    unwalkedBytes += size;
+    if (!measuring) void measure();
+    return;
+  }
+  knownBytes += size;
+  if (knownBytes > MAX_BYTES) void trimCache();
+}
+
+/** Первый за сессию обход: дальше объём ведёт счётчик. */
+// ponytail: файл, записанный во время обхода, может посчитаться дважды — запас в пару файлов.
+async function measure(): Promise<void> {
+  if (measuring) return;
+  measuring = true;
+  unwalkedBytes = 0;
+  try {
+    const entries = await collect();
+    knownBytes = entries.reduce((sum, entry) => sum + entry.size, 0) + unwalkedBytes;
+    unwalkedBytes = 0;
+    if (knownBytes > MAX_BYTES) void trimCache();
+  } catch (error) {
+    console.warn('media cache could not be measured:', error);
+  } finally {
+    measuring = false;
+  }
+}
+
 async function trimCache(): Promise<void> {
+  if (trimming) return;
+  trimming = true;
   try {
     if (!root().exists) return;
-    const files: File[] = [];
-    const folders = [root()];
-    while (folders.length > 0) {
-      const folder = folders.pop();
-      if (!folder) break;
-      for (const entry of folder.list()) {
-        if (entry instanceof Directory) folders.push(entry);
-        else if (entry instanceof File) files.push(entry);
-      }
-      await yieldToUi();
-    }
-    const entries: { file: File; size: number; at: number }[] = [];
-    for (let index = 0; index < files.length; index += 1) {
-      const file = files[index];
-      if (!file) continue;
-      const info = file.info();
-      entries.push({ file, size: info.size ?? 0, at: info.modificationTime ?? 0 });
-      if (index % TRIM_CHUNK === TRIM_CHUNK - 1) await yieldToUi();
-    }
+    const entries = await collect();
     let total = entries.reduce((sum, entry) => sum + entry.size, 0);
+    knownBytes = total;
     if (total <= MAX_BYTES) return;
     entries.sort((left, right) => left.at - right.at);
     for (const entry of entries) {
@@ -226,12 +255,15 @@ async function trimCache(): Promise<void> {
       try {
         entry.file.delete();
         total -= entry.size;
+        knownBytes = total;
       } catch (error) {
         console.warn(`old media ${entry.file.name} could not be deleted:`, error);
       }
     }
   } catch (error) {
     console.warn('media cache could not be trimmed:', error);
+  } finally {
+    trimming = false;
   }
 }
 
@@ -345,6 +377,11 @@ function sumFiles(directory: Directory): number {
   return bytes;
 }
 
+function forgetKnownBytes(): void {
+  knownBytes = null;
+  unwalkedBytes = 0;
+}
+
 export function clearMediaGroup(group: string | null): void {
   const folder = isProject(group) ? new Directory(root(), group) : new Directory(root(), OTHER);
   try {
@@ -352,6 +389,7 @@ export function clearMediaGroup(group: string | null): void {
   } catch (error) {
     console.warn(`media group ${group ?? OTHER} could not be cleared:`, error);
   }
+  forgetKnownBytes();
   for (const listener of cleared) listener();
 }
 
@@ -403,5 +441,6 @@ export function clearMediaCache(): void {
   } catch (error) {
     console.warn('media cache could not be cleared:', error);
   }
+  forgetKnownBytes();
   for (const listener of cleared) listener();
 }

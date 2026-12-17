@@ -11,6 +11,9 @@ const inFlight = new Map<string, Promise<string | null>>();
 
 // Ссылка на проигрываемый ролик живёт меньше, чем долгий просмотр: обновляем заранее.
 const PLAYBACK_MARGIN_MS = 120_000;
+const LINK_MARGIN_MS = 30_000;
+// Сервер принимает до двухсот ссылок за запрос.
+const LINK_BATCH = 200;
 
 function linkFor(
   projectId: ProjectId,
@@ -51,7 +54,64 @@ export function resolveLink(
   force = false,
 ): Promise<string | null> {
   if (!hasVariant(item, variant)) return Promise.resolve(null);
-  return linkFor(item.projectId, item.id, variant, force, 30_000);
+  return linkFor(item.projectId, item.id, variant, force, LINK_MARGIN_MS);
+}
+
+/** Ссылки пачкой: один запрос на двести кадров вместо запроса на каждый. */
+export async function resolveLinks(
+  items: readonly Item[],
+  variant: ItemLinkVariant,
+): Promise<Record<string, string>> {
+  const found: Record<string, string> = {};
+  const missing: Item[] = [];
+  for (const item of items) {
+    if (!hasVariant(item, variant)) continue;
+    const known = links.get(`${item.id}:${variant}`);
+    if (known && known.expiresAt > Date.now() + LINK_MARGIN_MS) {
+      found[item.id] = known.url;
+      continue;
+    }
+    missing.push(item);
+  }
+  const byProject = new Map<ProjectId, Item[]>();
+  for (const item of missing) {
+    const group = byProject.get(item.projectId);
+    if (group) group.push(item);
+    else byProject.set(item.projectId, [item]);
+  }
+  const batches: Promise<void>[] = [];
+  for (const [projectId, group] of byProject) {
+    for (let at = 0; at < group.length; at += LINK_BATCH) {
+      batches.push(issueBatch(projectId, group.slice(at, at + LINK_BATCH), variant, found));
+    }
+  }
+  await Promise.all(batches);
+  return found;
+}
+
+async function issueBatch(
+  projectId: ProjectId,
+  items: readonly Item[],
+  variant: ItemLinkVariant,
+  found: Record<string, string>,
+): Promise<void> {
+  try {
+    const issued = await itemLinks(
+      requireToken(),
+      projectId,
+      items.map((item) => ({ itemId: item.id, variant })),
+    );
+    for (const entry of issued) {
+      if (entry.variant !== variant) continue;
+      links.set(`${entry.itemId}:${variant}`, {
+        url: entry.url,
+        expiresAt: new Date(entry.expiresAt).getTime(),
+      });
+      found[entry.itemId] = entry.url;
+    }
+  } catch (error) {
+    console.warn(`${variant} links for ${projectId} could not be issued:`, error);
+  }
 }
 
 /** Ссылка на ролик — в момент открытия: к этому времени прежняя уже могла протухнуть. */

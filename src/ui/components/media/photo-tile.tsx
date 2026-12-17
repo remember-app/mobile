@@ -3,7 +3,9 @@ import { Check, CircleX, Copy, Star, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { progressOf } from '@/functionality';
 import { cachedUrl } from '@/integrations/files/media-cache';
+import { useUploads } from '@/ui/hooks';
 import { CircularProgress } from '@/ui/kit/display/circular-progress';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Image } from '@/ui/kit/primitives/image';
@@ -13,12 +15,29 @@ import { radius, useTheme } from '@/ui/theme';
 import { LabelMark } from '../common/label';
 
 export type TileUpload = {
-  progress: number;
+  localId?: string;
   failed: boolean;
   /** Похоже на уже лежащий кадр: плитка остаётся, но не отправляется. */
   duplicate?: boolean;
   onCancel?: () => void;
 };
+
+/** Свой прогресс на плитку: отправка обновляет только кольцо, а не весь список кадров. */
+function UploadRing({ localId, color }: { localId?: string; color: string }) {
+  const uploads = useUploads();
+  const upload = localId ? uploads.items.find((item) => item.localId === localId) : undefined;
+  const progress = upload ? progressOf(upload) : null;
+  const value = progress && progress.total > 0 ? progress.done / progress.total : 0;
+  return (
+    <CircularProgress
+      value={value}
+      size={30}
+      stroke={3}
+      color={color}
+      track="rgba(255,255,255,0.28)"
+    />
+  );
+}
 
 /** Ключ источника: смена кадра в переиспользованной плитке снова включает заготовку. */
 function sourceKeyOf(source: ImageSource | string | null): string {
@@ -149,13 +168,7 @@ export function PhotoTile({
             ) : upload.failed ? (
               <CircleX size={24} color={theme.color.danger} />
             ) : (
-              <CircularProgress
-                value={upload.progress}
-                size={30}
-                stroke={3}
-                color={theme.color.onFill}
-                track="rgba(255,255,255,0.28)"
-              />
+              <UploadRing localId={upload.localId} color={theme.color.onFill} />
             )}
           </View>
         </View>

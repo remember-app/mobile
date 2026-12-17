@@ -22,7 +22,6 @@ import {
   localPreviewOf,
   nearDuplicateExtras,
   onUploaded,
-  progressOf,
   refreshGalleryAll,
   removeItem,
   removeItems,
@@ -127,6 +126,10 @@ export default function ProjectScreen() {
   };
   const { filters, setFilters } = useGalleryFilters();
   const media = useGalleryMedia(gallery.items);
+  // Снимок на момент открытия просмотрщика: крупная ссылка, пришедшая позже, не должна
+  // подменять картинку прямо во время анимации.
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
   const selection = useGallerySelection<string>();
   const card = (width - space.s4 * 2 - space.s2 * 4) / 3;
 
@@ -147,6 +150,23 @@ export default function ProjectScreen() {
     () => uploads.items.filter((upload) => upload.projectId === projectId),
     [uploads.items, projectId],
   );
+  // Ход отправки меняется на каждую часть файла. Список кадров пересобирается только когда
+  // меняется состав загрузок, иначе галерея перестраивается на каждый тик прогресса.
+  const uploadsKey = pending
+    .map((upload) =>
+      [
+        upload.localId,
+        upload.status,
+        upload.itemId ?? '',
+        upload.posterUri ?? '',
+        upload.kind,
+        upload.uri,
+        upload.durationSeconds ?? '',
+        upload.capturedAt ?? '',
+      ].join(':'),
+    )
+    .join('|');
+  const settledPending = useMemo(() => pending, [uploadsKey]);
   const failed = useMemo(() => pending.filter((upload) => upload.status === 'failed'), [pending]);
   // Счёт текущей загрузки: пока он есть, главная кнопка показывает её ход и не нажимается.
   const uploadProgress = uploadSessionOf(projectId);
@@ -177,7 +197,8 @@ export default function ProjectScreen() {
   const photos = useMemo<Photo[]>(() => {
     const labelColors = new Map(labels.labels.map((label) => [label.id, label.color]));
     const filePhoto = (item: (typeof visibleItems)[number]): Photo => {
-      const tile = tileOf(item, media);
+      // Крупная ссылка нужна только просмотрщику — плитка её не ждёт.
+      const tile = tileOf(item);
       // Пока сервер не отдал производные версии, показываем предпросмотр с телефона.
       const local = localPreviewOf(item.id);
       return {
@@ -200,7 +221,6 @@ export default function ProjectScreen() {
       } satisfies Photo;
     };
     const sendingPhoto = (upload: (typeof pending)[number], id: string): Photo => {
-      const progress = progressOf(upload);
       const poster = upload.posterUri;
       return {
         id,
@@ -215,9 +235,9 @@ export default function ProjectScreen() {
             : undefined,
         upload:
           upload.status === 'suspected'
-            ? { progress: 0, failed: false, duplicate: true }
+            ? { localId: upload.localId, failed: false, duplicate: true }
             : {
-                progress: progress.total > 0 ? progress.done / progress.total : 0,
+                localId: upload.localId,
                 failed: upload.status === 'failed',
                 onCancel: () => removeUpload(upload.localId),
               },
@@ -258,16 +278,16 @@ export default function ProjectScreen() {
     return entries
       .sort((left, right) => (filters.sort === 'new' ? right.at - left.at : left.at - right.at))
       .map((entry) => entry.photo);
-  }, [filters, gallery.items, media, visibleItems, labels.labels, pending, selecting, selection]);
+  }, [filters, gallery.items, visibleItems, labels.labels, settledPending, selecting, selection]);
 
-  const viewerPhotos = useMemo<Photo[]>(
-    () =>
-      photos.map((photo) => ({
-        ...photo,
-        source: photo.viewerSource ?? photo.preview ?? photo.source,
-      })),
-    [photos],
-  );
+  const viewerPhotos = useMemo<Photo[]>(() => {
+    if (open === null) return [];
+    const large = mediaRef.current.large;
+    return photos.map((photo) => ({
+      ...photo,
+      source: large[photo.id] ?? photo.preview ?? photo.source,
+    }));
+  }, [open === null, photos]);
 
   if (!project && projects.status !== 'loading') {
     return <Missing title={t('project.title')} message={t('project.notFound')} />;
