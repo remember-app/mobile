@@ -13,19 +13,12 @@ function bitCount(value: number): number {
 const distance = (left: SimilarEntry, right: SimilarEntry): number =>
   bitCount(left.first ^ right.first) + bitCount(left.second ^ right.second);
 
-export type SimilarGroups = {
-  /** Кадры, которые повторяют первый в своей группе. */
-  extras: Set<string>;
-  /** Первые кадры групп: именно они остаются. */
-  keeps: Set<string>;
-};
-
 /**
  * Группирует похожие кадры по первому в группе, а не по цепочке: кадр, похожий
  * на соседа, но не на первый в группе, остаётся отдельным. Порядок входа — по
  * времени съёмки; из каждой группы остаётся первый, остальные — лишние.
  */
-export function groupSimilar(entries: readonly SimilarEntry[], threshold: number): SimilarGroups {
+export function groupSimilar(entries: readonly SimilarEntry[], threshold: number): Set<string> {
   const groups: SimilarEntry[][] = [];
   for (const entry of entries) {
     const group = groups.find(
@@ -34,12 +27,9 @@ export function groupSimilar(entries: readonly SimilarEntry[], threshold: number
     if (group) group.push(entry);
     else groups.push([entry]);
   }
-  const groupsOut: SimilarGroups = { extras: new Set(), keeps: new Set() };
+  const extras = new Set<string>();
   for (const group of groups) {
-    const [first] = group;
-    if (!first || group.length < 2) continue;
-    groupsOut.keeps.add(first.id);
-    for (const entry of group.slice(1)) groupsOut.extras.add(entry.id);
+    for (const entry of group.slice(1)) extras.add(entry.id);
   }
-  return groupsOut;
+  return extras;
 }

@@ -8,3 +8,11 @@ export type Label = {
   color: `#${string}`;
   itemsIds: ProjectItemId[];
 };
+
+/** Метка дублей создаётся приложением по требованию и живёт как обычная метка. */
+const DUPLICATES_NAMES = new Set(['дубли', 'duplicates']);
+
+export const DUPLICATES_LABEL_COLOR = '#FF5A5A' as const;
+
+export const isDuplicatesLabel = (label: Pick<Label, 'name'>): boolean =>
+  DUPLICATES_NAMES.has(label.name.trim().toLowerCase());

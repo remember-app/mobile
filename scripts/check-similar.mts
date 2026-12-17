@@ -14,8 +14,7 @@ const chain = groupSimilar(
   ],
   10,
 );
-assert.deepEqual([...chain.extras], ['b']);
-assert.deepEqual([...chain.keeps], ['a']);
+assert.deepEqual([...chain], ['b']);
 
 // Точные повторы: лишним становится второй, первый остаётся.
 const pair = groupSimilar(
@@ -25,8 +24,7 @@ const pair = groupSimilar(
   ],
   0,
 );
-assert.deepEqual([...pair.extras], ['y']);
-assert.deepEqual([...pair.keeps], ['x']);
+assert.deepEqual([...pair], ['y']);
 
 // Далеко стоящие кадры не склеиваются даже большим порогом.
 const apart = groupSimilar(
@@ -36,7 +34,6 @@ const apart = groupSimilar(
   ],
   10,
 );
-assert.equal(apart.extras.size, 0);
-assert.equal(apart.keeps.size, 0);
+assert.equal(apart.size, 0);
 
 console.log('similar frames check passed');

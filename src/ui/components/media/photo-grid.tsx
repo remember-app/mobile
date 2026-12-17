@@ -22,7 +22,6 @@ export type Photo = {
   height?: number;
   upload?: TileUpload;
   selected?: boolean;
-  kept?: boolean;
   required?: boolean;
   accent?: boolean;
   frameColor?: string;
@@ -174,7 +173,6 @@ export function PhotoGrid({
                   source={photo.source}
                   upload={photo.upload}
                   selected={photo.selected}
-                  kept={photo.kept}
                   required={photo.required}
                   onRequire={onRequire ? () => onRequire(index) : undefined}
                   emptyMark={emptyMark}

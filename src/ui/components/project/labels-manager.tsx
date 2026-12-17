@@ -7,7 +7,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { createLabel, deleteLabel, loadLabels } from '@/functionality';
-import type { Label } from '@/models';
+import { isDuplicatesLabel, type Label } from '@/models';
 import type { ProjectId } from '@/types/id';
 import { CollapsibleList } from '@/ui/components/common/collapsible-list';
 import { LabelMark } from '@/ui/components/common/label';
@@ -89,12 +89,15 @@ export function LabelsManager({ projectId }: { projectId: ProjectId }) {
                       params: { id: projectId, labelId: label.id },
                     })
                   }
-                  onDelete={() =>
-                    confirmAction({
-                      confirm: t('action.delete'),
-                      destructive: true,
-                      onConfirm: () => void deleteLabel(projectId, label.id),
-                    })
+                  onDelete={
+                    isDuplicatesLabel(label)
+                      ? undefined
+                      : () =>
+                          confirmAction({
+                            confirm: t('action.delete'),
+                            destructive: true,
+                            onConfirm: () => void deleteLabel(projectId, label.id),
+                          })
                   }
                 />
               )}
@@ -126,7 +129,7 @@ function LabelRow({
 }: {
   label: Label;
   onOpen: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }) {
   const styles = useStyles();
   const row = (
@@ -145,10 +148,12 @@ function LabelRow({
     </Pressable>
   );
 
-  return (
+  return onDelete ? (
     <SwipeRow tone="danger" icon={Trash2} onAction={onDelete}>
       {row}
     </SwipeRow>
+  ) : (
+    row
   );
 }
 

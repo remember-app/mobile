@@ -14,18 +14,16 @@ const halves = (hash: string): [number, number] => [
   Number.parseInt(hash.slice(8), 16),
 ];
 
-export type DuplicateGroups = {
-  extras: Set<ProjectItemId>;
-  keeps: Set<ProjectItemId>;
-};
-
 /**
  * Кадры, которые повторяют более ранний кадр той же сцены.
  * Каждый кадр сравнивается только с первым кадром группы: цепочка похожестей
  * не тянет за собой кадры, которые друг на друга уже не похожи.
- * В каждой группе остаётся самый ранний по съёмке (keeps), остальные — лишние (extras).
+ * В каждой группе остаётся самый ранний по съёмке, остальные — лишние.
  */
-export function nearDuplicates(items: readonly Item[], threshold = THRESHOLD): DuplicateGroups {
+export function nearDuplicateExtras(
+  items: readonly Item[],
+  threshold = THRESHOLD,
+): Set<ProjectItemId> {
   const entries = items.flatMap((item): Entry[] => {
     const hash = item.media.perceptualHash;
     if (!HASH.test(hash)) return [];
@@ -41,9 +39,5 @@ export function nearDuplicates(items: readonly Item[], threshold = THRESHOLD): D
     ];
   });
   entries.sort((a, b) => a.at - b.at || a.added - b.added || a.id.localeCompare(b.id));
-  const grouped = groupSimilar(entries, threshold);
-  return {
-    extras: grouped.extras as Set<ProjectItemId>,
-    keeps: grouped.keeps as Set<ProjectItemId>,
-  };
+  return groupSimilar(entries, threshold) as Set<ProjectItemId>;
 }

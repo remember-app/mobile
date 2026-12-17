@@ -1,12 +1,14 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Check, CopySlash } from 'lucide-react-native';
+import { Check, CopySlash, Tag, Trash2 } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   acceptDuplicate,
+  attachItems,
   clearContributionPrompt,
+  createLabel,
   dismissDuplicate,
   downloadItems,
   loadGallery,
@@ -19,7 +21,7 @@ import {
   loadProjects,
   localPlaybackOf,
   localPreviewOf,
-  nearDuplicates,
+  nearDuplicateExtras,
   onUploaded,
   progressOf,
   refreshGalleryAll,
@@ -36,7 +38,15 @@ import {
   shareText,
   uploadSessionOf,
 } from '@/functionality';
-import { canCreateMontage, displayName, type Item, itemDate, type MediaKind } from '@/models';
+import {
+  canCreateMontage,
+  DUPLICATES_LABEL_COLOR,
+  displayName,
+  type Item,
+  isDuplicatesLabel,
+  itemDate,
+  type MediaKind,
+} from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { LoadError } from '@/ui/components/feedback/load-error';
@@ -101,8 +111,6 @@ export default function ProjectScreen() {
   const [selecting, setSelecting] = useState(false);
   const [duplicatesOn, setDuplicatesOn] = useState(false);
   const [duplicateThreshold, setDuplicateThreshold] = useState(10);
-  // Первые кадры групп: их подбор оставляет, о чём и сообщает метка на плитке.
-  const [duplicateKeeps, setDuplicateKeeps] = useState<Set<ProjectItemId>>(new Set());
   // Все кадры воспоминания, а не только загруженная страница: подбор идёт по ним.
   const duplicatePool = useRef<Item[]>([]);
   const thresholdRef = useRef(duplicateThreshold);
@@ -115,7 +123,6 @@ export default function ProjectScreen() {
     if (!duplicatesOnRef.current) return;
     setDuplicatesOn(false);
     duplicatePool.current = [];
-    setDuplicateKeeps(new Set());
     if (filters.kinds.length === 1 && filters.kinds[0] === 'photo') {
       setFilters({ ...filters, kinds: savedKinds.current });
     }
@@ -174,7 +181,6 @@ export default function ProjectScreen() {
         source: tile.source ?? local ?? null,
         preview: tile.preview ?? local ?? null,
         selected: selecting ? selection.has(item.id) : undefined,
-        kept: duplicatesOn && duplicateKeeps.has(item.id),
         author:
           filters.uploaderIds.length > 0
             ? displayName(item.uploader?.name, item.uploader?.username) || null
@@ -248,18 +254,7 @@ export default function ProjectScreen() {
     return entries
       .sort((left, right) => (filters.sort === 'new' ? right.at - left.at : left.at - right.at))
       .map((entry) => entry.photo);
-  }, [
-    duplicateKeeps,
-    duplicatesOn,
-    filters,
-    gallery.items,
-    media,
-    visibleItems,
-    labels.labels,
-    pending,
-    selecting,
-    selection,
-  ]);
+  }, [filters, gallery.items, media, visibleItems, labels.labels, pending, selecting, selection]);
 
   const viewerPhotos = useMemo<Photo[]>(
     () =>
@@ -377,17 +372,13 @@ export default function ProjectScreen() {
     }
     if (!duplicatesOnRef.current) return;
     duplicatePool.current = items.filter((item) => item.kind === 'photo');
-    const grouped = nearDuplicates(duplicatePool.current, thresholdRef.current);
-    selection.replace(grouped.extras);
-    setDuplicateKeeps(grouped.keeps);
+    selection.replace(nearDuplicateExtras(duplicatePool.current, thresholdRef.current));
   };
   const changeDuplicateThreshold = (value: number) => {
     setDuplicateThreshold(value);
     thresholdRef.current = value;
     // Пока полный список не пришёл, бегунок просто запоминает положение.
-    const grouped = nearDuplicates(duplicatePool.current, value);
-    selection.replace(grouped.extras);
-    setDuplicateKeeps(grouped.keeps);
+    selection.replace(nearDuplicateExtras(duplicatePool.current, value));
   };
   const toggleAll = () => {
     stopDuplicates();
@@ -417,6 +408,7 @@ export default function ProjectScreen() {
       onConfirm: () => {
         selection.clear();
         setSelecting(false);
+        stopDuplicates();
         void removeItems(
           projectId,
           items.map((item) => item.id),
@@ -425,6 +417,28 @@ export default function ProjectScreen() {
         });
       },
     });
+  };
+  // Метка дублей появляется только здесь, по надобности, и содержимое кладётся в неё.
+  const labelDuplicates = async () => {
+    const items = chosen();
+    if (items.length === 0) return;
+    try {
+      const label =
+        labels.labels.find(isDuplicatesLabel) ??
+        (await createLabel(projectId, {
+          name: t('project.duplicatesLabel'),
+          color: DUPLICATES_LABEL_COLOR,
+        }));
+      await attachItems(
+        projectId,
+        label.id,
+        items.map((item) => item.id),
+      );
+      selection.clear();
+      stopDuplicates();
+    } catch {
+      Alert.alert(t('project.duplicatesLabel'), t('common.saveFailed'));
+    }
   };
   const shareSelected = async () => {
     const items = chosen();
@@ -517,14 +531,35 @@ export default function ProjectScreen() {
             bottom: insets.bottom + space.s3,
             selectionTools: (
               <>
-                <IconButton
-                  icon={Check}
-                  label={t('picker.selectAll')}
-                  tone="surface"
-                  size={52}
-                  on={allSelected}
-                  onPress={toggleAll}
-                />
+                {duplicatesOn ? (
+                  <>
+                    <IconButton
+                      icon={Tag}
+                      label={t('project.duplicatesLabel')}
+                      tone="surface"
+                      size={52}
+                      disabled={selection.ids.size === 0}
+                      onPress={() => void labelDuplicates()}
+                    />
+                    <IconButton
+                      icon={Trash2}
+                      label={t('action.delete')}
+                      tone="surface"
+                      size={52}
+                      disabled={selection.ids.size === 0}
+                      onPress={deleteSelected}
+                    />
+                  </>
+                ) : (
+                  <IconButton
+                    icon={Check}
+                    label={t('picker.selectAll')}
+                    tone="surface"
+                    size={52}
+                    on={allSelected}
+                    onPress={toggleAll}
+                  />
+                )}
                 <IconButton
                   icon={CopySlash}
                   label={t('action.removeDuplicates')}
