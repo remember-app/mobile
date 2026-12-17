@@ -48,7 +48,7 @@ import type { ProjectId, ProjectItemId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { LoadError } from '@/ui/components/feedback/load-error';
 import { GallerySkeleton } from '@/ui/components/feedback/skeletons';
-import { filterItems, memoryDays } from '@/ui/components/gallery/gallery-filters';
+import { filterItems, isFiltered, memoryDays } from '@/ui/components/gallery/gallery-filters';
 import { SelectionActions } from '@/ui/components/gallery/selection-actions';
 import { SelectionBar } from '@/ui/components/gallery/selection-bar';
 import { useGalleryFilters } from '@/ui/components/gallery/use-gallery-filters';
@@ -542,6 +542,8 @@ export default function ProjectScreen() {
               onPress: canCreate ? create : pick,
             },
             rightButtons: 3,
+            // При выбранных фильтрах главная кнопка остаётся укороченной, а в выборе уезжает совсем.
+            keepPrimary: isFiltered(filters) && !selecting,
             canSelect: true,
             onSelectingChange: (next) => {
               setSelecting(next);
