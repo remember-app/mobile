@@ -34,6 +34,10 @@ type Props = {
   chrome: SharedValue<number>;
   filterAnim: SharedValue<number>;
   actionsOpen: boolean;
+  /** Экран прокручен: главная кнопка уезжает вниз. */
+  scrolled: boolean;
+  /** Боковые кнопки закреплены: не прячутся при прокрутке. */
+  revealActions?: boolean;
   hidden: boolean;
   reveal?: SharedValue<number>;
   filtering: boolean;
@@ -59,6 +63,8 @@ export function GalleryHud({
   chrome,
   filterAnim,
   actionsOpen,
+  scrolled,
+  revealActions = false,
   hidden,
   reveal,
   filtering,
@@ -83,6 +89,7 @@ export function GalleryHud({
   const { width } = useWindowDimensions();
   const actions = useSharedValue(0);
   const primaryFade = useSharedValue(1);
+  const scrollFade = useSharedValue(0);
 
   useEffect(() => {
     actions.value = withTiming(selecting ? 1 : 0, { duration: 200 });
@@ -92,16 +99,29 @@ export function GalleryHud({
     primaryFade.value = withTiming(filtering ? 0 : 1, { duration: 200 });
   }, [filtering, primaryFade]);
 
+  useEffect(() => {
+    scrollFade.value = withTiming(scrolled ? 1 : 0, { duration: 200 });
+  }, [scrollFade, scrolled]);
+
   const full = width - space.s4 * 2;
   const narrow = Math.max(140, full - (60 + 60 * rightButtons));
-  const primaryStyle = useAnimatedStyle(() => ({
-    marginHorizontal: 'auto',
-    opacity: primaryFade.value * (keepPrimary ? 1 : 1 - chrome.value),
-    width: keepPrimary
-      ? interpolate(chrome.value, [0, 1], [full, narrow], Extrapolation.CLAMP)
-      : full,
-    transform: keepPrimary ? [] : [{ translateY: chrome.value * 96 }],
-  }));
+  const primaryStyle = useAnimatedStyle(() => {
+    // Закреплённые боковые кнопки сужают главную, а при прокрутке она уезжает.
+    const pinned = keepPrimary && revealActions;
+    return {
+      marginHorizontal: 'auto',
+      opacity:
+        primaryFade.value * (keepPrimary ? (pinned ? 1 - scrollFade.value : 1) : 1 - chrome.value),
+      width: keepPrimary
+        ? interpolate(chrome.value, [0, 1], [full, narrow], Extrapolation.CLAMP)
+        : full,
+      transform: pinned
+        ? [{ translateY: scrollFade.value * 96 }]
+        : keepPrimary
+          ? []
+          : [{ translateY: chrome.value * 96 }],
+    };
+  });
   const rightStyle = useAnimatedStyle(() => ({
     opacity: chrome.value,
     transform: [{ translateX: (1 - chrome.value) * 72 }],
@@ -113,7 +133,9 @@ export function GalleryHud({
         <ActionBar>
           <Animated.View
             style={primaryStyle}
-            pointerEvents={filtering || (!keepPrimary && actionsOpen) ? 'none' : 'auto'}
+            pointerEvents={
+              filtering || (keepPrimary ? revealActions && scrolled : actionsOpen) ? 'none' : 'auto'
+            }
           >
             {primary.kind === 'single' ? (
               <Button

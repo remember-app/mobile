@@ -493,6 +493,24 @@ export default function ProjectScreen() {
     router.navigate({ pathname: '/project/[id]/new-montage', params: { id: projectId } });
   const canCreate = canCreateMontage(project);
 
+  // Хотя бы один фильтр: боковые кнопки закреплены, главная сужена; в выборе её нет вовсе.
+  const filtered = isFiltered(filters);
+  const primary = selecting
+    ? undefined
+    : {
+        kind: 'single' as const,
+        label: uploadProgress
+          ? t('project.uploadedOf', {
+              done: uploadProgress.done,
+              total: uploadProgress.total,
+            })
+          : canCreate
+            ? t('montage.create')
+            : t('project.add'),
+        disabled: uploadProgress !== null,
+        onPress: canCreate ? create : pick,
+      };
+
   return (
     <>
       <Stack.Screen options={{ gestureEnabled: open === null && !selecting }} />
@@ -528,22 +546,10 @@ export default function ProjectScreen() {
           hud={{
             // Если фильтры спрятали всё, кнопки должны остаться: иначе фильтр не выключить.
             showWhenEmpty: gallery.items.length > 0 && visibleItems.length === 0,
-            primary: {
-              kind: 'single',
-              label: uploadProgress
-                ? t('project.uploadedOf', {
-                    done: uploadProgress.done,
-                    total: uploadProgress.total,
-                  })
-                : canCreate
-                  ? t('montage.create')
-                  : t('project.add'),
-              disabled: uploadProgress !== null,
-              onPress: canCreate ? create : pick,
-            },
-            rightButtons: 3,
-            // При выбранных фильтрах главная кнопка остаётся укороченной, а в выборе уезжает совсем.
-            keepPrimary: isFiltered(filters) && !selecting,
+            primary,
+            keepPrimary: filtered,
+            revealActions: filtered,
+            rightButtons: 1,
             canSelect: true,
             onSelectingChange: (next) => {
               setSelecting(next);

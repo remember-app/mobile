@@ -52,6 +52,8 @@ export type GalleryHudConfig = {
   members?: Member[];
   dates?: readonly Date[];
   filterFields?: GalleryFilterFields;
+  /** Держать боковые кнопки открытыми, пока фильтры включены. */
+  revealActions?: boolean;
 };
 
 type Props = {
@@ -107,13 +109,16 @@ export function GalleryScreen({
   emptyMark,
   hud,
 }: Props) {
+  // Пустая сетка не листается: если худ всё же показан, его кнопки должны остаться доступны.
+  // Экран может и сам попросить держать боковые кнопки открытыми — например, при фильтрах.
+  const revealActions =
+    Boolean(hud?.revealActions) || (photos.length === 0 && Boolean(hud?.showWhenEmpty));
   const chrome = useGalleryChrome({
     selectionDefault: hud?.selectionDefault,
     canSelect: Boolean(hud?.canSelect),
     selecting: hud?.selecting,
     onSelectingChange: hud?.onSelectingChange,
-    // Пустая сетка не листается: если худ всё же показан, его кнопки должны остаться доступны.
-    revealActions: photos.length === 0 && Boolean(hud?.showWhenEmpty),
+    revealActions,
   });
   const selecting = hud ? chrome.selecting : Boolean(onSelect);
   const hidesSelection = hud !== undefined && !selecting;
@@ -172,6 +177,8 @@ export function GalleryScreen({
           chrome={chrome.chrome}
           filterAnim={chrome.filterAnim}
           actionsOpen={chrome.actionsOpen}
+          scrolled={chrome.scrolled}
+          revealActions={revealActions}
           hidden={viewer !== null && !closing}
           reveal={reveal}
           filtering={chrome.filtering}
