@@ -145,11 +145,6 @@ export default function ProjectScreen() {
     });
   }, [projectId]);
 
-  // Фильтр дублей ищет повторы по всему воспоминанию, поэтому догружаем все кадры.
-  useEffect(() => {
-    if (filters.duplicates) void refreshGalleryAll(projectId).catch(() => undefined);
-  }, [filters.duplicates, projectId]);
-
   const pending = useMemo(
     () => uploads.items.filter((upload) => upload.projectId === projectId),
     [uploads.items, projectId],
@@ -171,16 +166,13 @@ export default function ProjectScreen() {
     if (duplicates.length > 0) void loadGallery(projectId, true);
   }, [duplicates.length, projectId]);
 
+  const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
   const visibleItems = useMemo(() => {
     const items = filterItems(gallery.items, filters);
-    if (!filters.duplicates) return items;
-    // Повторы ищем по всему воспоминанию, а не только по уже подгруженным кадрам.
-    const repeats = nearDuplicateExtras(
-      gallery.items.filter((item) => item.kind === 'photo'),
-      duplicateThreshold,
-    );
-    return items.filter((item) => repeats.has(item.id));
-  }, [duplicateThreshold, filters, gallery.items]);
+    // Фильтр дублей исключает помеченные кадры, оставляя всё остальное.
+    if (!filters.duplicates || duplicatesLabelId === undefined) return items;
+    return items.filter((item) => !item.labelIds.includes(duplicatesLabelId));
+  }, [duplicatesLabelId, filters, gallery.items]);
 
   // Загрузка и кадр — это одна запись списка: пока загрузка жива, она показывает свой кадр,
   // поэтому место не меняется ни по ходу отправки, ни после неё.

@@ -13,7 +13,14 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { displayName, type Item, type Label, type MediaKind, type Member } from '@/models';
+import {
+  displayName,
+  type Item,
+  isDuplicatesLabel,
+  type Label,
+  type MediaKind,
+  type Member,
+} from '@/models';
 import type { LabelId, UserId } from '@/types/id';
 import { IconButton } from '@/ui/kit/controls/button';
 import { Avatar } from '@/ui/kit/primitives/avatar';
@@ -30,7 +37,7 @@ export type GalleryFiltersValue = {
   orientations: Orientation[];
   labelIds: LabelId[];
   uploaderIds: UserId[];
-  /** Показывать только кадры, которые повторяют другие (подбор по отпечаткам). */
+  /** Скрывать кадры с меткой дублей, оставляя остальные. */
   duplicates: boolean;
 };
 
@@ -123,6 +130,8 @@ export function GalleryFiltersPanel({
     { value: 'vertical', icon: RectangleVertical, label: t('filter.vertical') },
     { value: 'horizontal', icon: RectangleHorizontal, label: t('filter.horizontal') },
   ];
+  // Скрывать нечего, пока метки дублей нет: блок тогда неактивен.
+  const duplicates = labels.find(isDuplicatesLabel);
 
   return (
     <View style={styles.panel}>
@@ -162,7 +171,14 @@ export function GalleryFiltersPanel({
         {fields.duplicates ? (
           <IconGroup
             label={t('filter.duplicates')}
-            options={[{ value: 'duplicates', icon: CopySlash, label: t('filter.duplicates') }]}
+            options={[
+              {
+                value: 'duplicates',
+                icon: CopySlash,
+                label: t('filter.duplicates'),
+                disabled: !duplicates,
+              },
+            ]}
             selected={value.duplicates ? ['duplicates'] : []}
             onToggle={() => set('duplicates', !value.duplicates)}
           />
@@ -224,7 +240,7 @@ function IconGroup<T extends string>({
   onToggle,
 }: {
   label: string;
-  options: { value: T; icon: IconComponent; label: string }[];
+  options: { value: T; icon: IconComponent; label: string; disabled?: boolean }[];
   selected: T[];
   onToggle: (value: T) => void;
 }) {
@@ -239,7 +255,8 @@ function IconGroup<T extends string>({
             key={option.value}
             accessibilityRole="togglebutton"
             accessibilityLabel={option.label}
-            accessibilityState={{ checked: on }}
+            accessibilityState={{ checked: on, disabled: option.disabled }}
+            disabled={option.disabled}
             onPress={() => onToggle(option.value)}
             style={styles.iconCell}
           >
@@ -247,7 +264,7 @@ function IconGroup<T extends string>({
               icon={option.icon}
               size={22}
               stroke={2.2}
-              color={on ? color.paper : color.muted}
+              color={option.disabled ? color.faint : on ? color.paper : color.muted}
               fill={on ? color.paper : 'none'}
             />
           </Pressable>
