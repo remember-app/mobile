@@ -333,10 +333,6 @@ export default function PickScreen() {
         let budget = availableRef.current;
         let aborted = false;
         const entries: (Resolved | null)[] = new Array(chosen.length).fill(null);
-        let readsFinished!: () => void;
-        const readsDone = new Promise<void>((resolve) => {
-          readsFinished = resolve;
-        });
         let chain: Promise<void> = Promise.resolve();
         const take = async (at: number, entry: Resolved | null): Promise<void> => {
           const slot = reserved[at];
@@ -366,15 +362,22 @@ export default function PickScreen() {
               return;
             }
             if (budget !== null && entry.sizeBytes > budget) {
-              // Недостающее место спрашиваем один раз за весь остаток: для этого ждём,
-              // пока дочитаются оставшиеся файлы.
-              await readsDone;
-              if (aborted) return;
+              // Недостающее место спрашиваем сразу, не дожидаясь чтения всего набора:
+              // ещё не прочитанные файлы оцениваем по средней величине уже прочитанных.
               const remaining = entries.reduce(
                 (sum, one, index) => (handled.has(index) ? sum : sum + (one?.sizeBytes ?? 0)),
                 0,
               );
-              const missing = remaining - budget;
+              const resolved = entries.filter((one): one is Resolved => one !== null);
+              const average =
+                resolved.length > 0
+                  ? resolved.reduce((sum, one) => sum + one.sizeBytes, 0) / resolved.length
+                  : entry.sizeBytes;
+              const unread = entries.reduce(
+                (count, one, index) => (handled.has(index) || one !== null ? count : count + 1),
+                0,
+              );
+              const missing = remaining + average * unread - budget;
               if (missing > 0) {
                 const shared = await new Promise<number | null>((resolve) => {
                   offerStorage(
@@ -443,7 +446,6 @@ export default function PickScreen() {
             }
           }),
         );
-        void reading.then(() => readsFinished());
         await reading;
         await chain;
         if (aborted) {
