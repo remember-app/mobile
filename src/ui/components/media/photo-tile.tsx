@@ -95,12 +95,15 @@ export function PhotoTile({
   // иначе недогруженный кадр переживёт перезапуск и останется мыльным.
   const cachePolicy = sourceKey.startsWith('ph://') ? 'memory' : 'memory-disk';
   // Кадр из локального кэша показываем сразу: заготовка нужна только пока картинки нет.
-  const [loaded, setLoaded] = useState(
-    () => sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null,
+  // Помним, какой именно источник уже показан: смена группы (например, когда загрузка
+  // становится кадром воспоминания) не должна снова накрывать загруженную картинку.
+  const [loadedKey, setLoadedKey] = useState<string | null>(() =>
+    sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null ? sourceKey : null,
   );
   useEffect(() => {
-    setLoaded(sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null);
+    if (sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null) setLoadedKey(sourceKey);
   }, [group, sourceKey]);
+  const loaded = sourceKey !== '' && loadedKey === sourceKey;
   return (
     <Pressable onPress={onPress} style={styles.tile}>
       {source ? (
@@ -112,7 +115,7 @@ export function PhotoTile({
           transition={120}
           cachePolicy={cachePolicy}
           recyclingKey={id}
-          onLoad={() => setLoaded(true)}
+          onLoad={() => setLoadedKey(sourceKey)}
         />
       ) : null}
       {loaded ? null : (
