@@ -1,4 +1,4 @@
-import { type MutableRefObject, type ReactNode, useEffect, useState } from 'react';
+import { type MutableRefObject, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { type SharedValue, useSharedValue } from 'react-native-reanimated';
 
@@ -115,8 +115,13 @@ export function GalleryScreen({
     revealActions: photos.length === 0 && Boolean(hud?.showWhenEmpty),
   });
   const selecting = hud ? chrome.selecting : Boolean(onSelect);
-  const shownPhotos =
-    hud && !selecting ? photos.map((photo) => ({ ...photo, selected: undefined })) : photos;
+  const hidesSelection = hud !== undefined && !selecting;
+  // Список не пересобирается на открытие/закрытие просмотрщика: иначе сетка
+  // каждый раз заново раскладывает все кадры прямо во время анимации.
+  const shownPhotos = useMemo(
+    () => (hidesSelection ? photos.map((photo) => ({ ...photo, selected: undefined })) : photos),
+    [hidesSelection, photos],
+  );
   const viewingIndex = viewer === null ? -1 : viewer.index;
   const viewing = viewingIndex < 0 ? undefined : viewerPhotos[viewingIndex];
   // Своё место экран занимает уже во время закрытия просмотрщика: он проявляется под

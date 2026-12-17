@@ -76,7 +76,6 @@ export function PhotoGrid({
   const pitch = width / PHOTO_COLUMNS;
   const list = useRef<FlashListRef<ListItem>>(null);
   const cells = useRef(new Map<string, ComponentRef<typeof View> | null>());
-  const userMoved = useRef(false);
 
   const layout = useMemo(() => {
     const items: ListItem[] = [];
@@ -140,18 +139,10 @@ export function PhotoGrid({
         keyExtractor={(item) => item.key}
         inverted
         maintainVisibleContentPosition={{ disabled: true }}
-        onEndReached={() => {
-          if (userMoved.current) onLoadOlder?.();
-        }}
+        onEndReached={onLoadOlder}
         onEndReachedThreshold={1}
         onScroll={(event) => onScroll?.(event.nativeEvent.contentOffset.y)}
         scrollEventThrottle={16}
-        onScrollBeginDrag={() => {
-          userMoved.current = true;
-        }}
-        onMomentumScrollBegin={() => {
-          userMoved.current = true;
-        }}
         contentContainerStyle={{ paddingTop: bottomPad, paddingBottom: topPad }}
         style={styles.list}
         renderItem={({ item }) => {
@@ -164,37 +155,45 @@ export function PhotoGrid({
               }}
               style={{ height: pitch, paddingRight: GAP, paddingBottom: GAP }}
             >
-              {index === blankIndex ? (
-                <View style={styles.blank} />
-              ) : (
-                <PhotoTile
-                  id={photo.id}
-                  group={photo.projectId}
-                  source={photo.source}
-                  upload={photo.upload}
-                  selected={photo.selected}
-                  required={photo.required}
-                  onRequire={onRequire ? () => onRequire(index) : undefined}
-                  emptyMark={emptyMark}
-                  accent={photo.accent}
-                  frameColor={photo.frameColor}
-                  note={photo.note}
-                  author={photo.author}
-                  authorAvatarUrl={photo.authorAvatarUrl}
-                  labelColors={photo.labelColors}
-                  onSelect={() => onSelect?.(index)}
-                  onPress={() => {
-                    const node = cells.current.get(photo.id);
-                    if (!node) {
-                      onOpen(index);
-                      return;
-                    }
-                    node.measureInWindow((x, y, w, h) =>
-                      onOpen(index, { x, y, width: w - GAP, height: h - GAP }),
-                    );
-                  }}
-                />
-              )}
+              {/* Плитка под просмотрщиком остаётся смонтированной: иначе на возврате
+                  картинка создаётся заново и возврат дёргается. */}
+              <View style={styles.cell}>
+                <View
+                  pointerEvents={index === blankIndex ? 'none' : 'auto'}
+                  style={[styles.cell, index === blankIndex ? styles.off : null]}
+                >
+                  <PhotoTile
+                    id={photo.id}
+                    group={photo.projectId}
+                    source={photo.source}
+                    upload={photo.upload}
+                    selected={photo.selected}
+                    required={photo.required}
+                    onRequire={onRequire ? () => onRequire(index) : undefined}
+                    emptyMark={emptyMark}
+                    accent={photo.accent}
+                    frameColor={photo.frameColor}
+                    note={photo.note}
+                    author={photo.author}
+                    authorAvatarUrl={photo.authorAvatarUrl}
+                    labelColors={photo.labelColors}
+                    onSelect={() => onSelect?.(index)}
+                    onPress={() => {
+                      const node = cells.current.get(photo.id);
+                      if (!node) {
+                        onOpen(index);
+                        return;
+                      }
+                      node.measureInWindow((x, y, w, h) =>
+                        onOpen(index, { x, y, width: w - GAP, height: h - GAP }),
+                      );
+                    }}
+                  />
+                </View>
+                {index === blankIndex ? (
+                  <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.blank]} />
+                ) : null}
+              </View>
             </View>
           );
         }}
@@ -212,8 +211,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   blank: {
-    flex: 1,
     backgroundColor: '#000000',
     borderRadius: radius.tile,
+  },
+  cell: {
+    flex: 1,
+  },
+  off: {
+    opacity: 0,
   },
 });

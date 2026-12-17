@@ -183,6 +183,7 @@ export function PhotoViewer({
   const menuAnim = useSharedValue(0);
   const selectAnim = useSharedValue(selected === undefined ? 0 : 1);
   const originalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leaving = useRef(false);
 
   useEffect(() => {
     setStatusBarHidden(!chrome || info || zoomed, 'fade');
@@ -274,6 +275,7 @@ export function PhotoViewer({
   useEffect(() => {
     const photo = viewPhotos[index];
     const timer = setTimeout(() => {
+      if (leaving.current) return;
       setHdIndex(index);
       if (!photo || photo.video || !photo.projectId || originals[photo.id]) return;
       const item = itemById(photo.projectId, photo.id);
@@ -284,6 +286,8 @@ export function PhotoViewer({
         return;
       }
       void keepVariant(item, 'detail').then((local) => {
+        // Поздний ответ не должен перерисовывать экран во время закрытия.
+        if (leaving.current) return;
         if (local && !originals[photo.id]) setDetails((was) => ({ ...was, [photo.id]: local }));
       });
     }, 600);
@@ -353,6 +357,7 @@ export function PhotoViewer({
   });
 
   const leave = useCallback(() => {
+    leaving.current = true;
     barFade.value = withTiming(0, { duration: 150 });
     reveal.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
     onCloseStart?.();

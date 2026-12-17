@@ -167,24 +167,61 @@ function tracked(key: string, run: () => Promise<string | null>): Promise<string
   return promise;
 }
 
-function trimCache(): void {
+const TRIM_AFTER_BYTES = 32 * 1024 * 1024;
+const TRIM_CHUNK = 80;
+
+let writtenSinceTrim = 0;
+let trimming = false;
+
+const yieldToUi = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+function sizeOf(file: File): number {
+  try {
+    return file.info().size ?? 0;
+  } catch {
+    // the file vanished right after being written
+    return 0;
+  }
+}
+
+/** Учёт записанного без обхода кэша: обход дорогой, поэтому запускается не на каждый файл. */
+function noteWritten(size: number): void {
+  writtenSinceTrim += size;
+  if (writtenSinceTrim < TRIM_AFTER_BYTES || trimming) return;
+  writtenSinceTrim = 0;
+  trimming = true;
+  void trimCache().finally(() => {
+    trimming = false;
+  });
+}
+
+/** Подрезка идёт кусками между кадрами: обход всех файлов разом вешает анимацию. */
+async function trimCache(): Promise<void> {
   try {
     if (!root().exists) return;
-    const files: { file: File; size: number; at: number }[] = [];
-    const walk = (directory: Directory) => {
-      for (const entry of directory.list()) {
-        if (entry instanceof Directory) walk(entry);
-        else if (entry instanceof File) {
-          const info = entry.info();
-          files.push({ file: entry, size: info.size ?? 0, at: info.modificationTime ?? 0 });
-        }
+    const files: File[] = [];
+    const folders = [root()];
+    while (folders.length > 0) {
+      const folder = folders.pop();
+      if (!folder) break;
+      for (const entry of folder.list()) {
+        if (entry instanceof Directory) folders.push(entry);
+        else if (entry instanceof File) files.push(entry);
       }
-    };
-    walk(root());
-    let total = files.reduce((sum, entry) => sum + entry.size, 0);
+      await yieldToUi();
+    }
+    const entries: { file: File; size: number; at: number }[] = [];
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      if (!file) continue;
+      const info = file.info();
+      entries.push({ file, size: info.size ?? 0, at: info.modificationTime ?? 0 });
+      if (index % TRIM_CHUNK === TRIM_CHUNK - 1) await yieldToUi();
+    }
+    let total = entries.reduce((sum, entry) => sum + entry.size, 0);
     if (total <= MAX_BYTES) return;
-    files.sort((left, right) => left.at - right.at);
-    for (const entry of files) {
+    entries.sort((left, right) => left.at - right.at);
+    for (const entry of entries) {
       if (total <= MAX_BYTES) break;
       try {
         entry.file.delete();
@@ -227,7 +264,7 @@ export function keepFile(
             onProgress,
           });
           await part.move(target, { overwrite: true });
-          trimCache();
+          noteWritten(sizeOf(target));
           return target.uri;
         } catch (error) {
           if (attempt === 1) console.warn(`media ${file.id} was not kept:`, error);
@@ -284,6 +321,7 @@ export function keepLoaded(
       folderReady(group, scope);
       await new File(source).copy(part, { overwrite: true });
       await part.move(target, { overwrite: true });
+      noteWritten(sizeOf(target));
       return target.uri;
     } catch (error) {
       console.warn(`displayed media ${file.id} could not be copied:`, error);
