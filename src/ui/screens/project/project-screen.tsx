@@ -169,9 +169,9 @@ export default function ProjectScreen() {
   const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
   const visibleItems = useMemo(() => {
     const items = filterItems(gallery.items, filters);
-    // Фильтр дублей исключает помеченные кадры, оставляя всё остальное.
-    if (!filters.duplicates || duplicatesLabelId === undefined) return items;
-    return items.filter((item) => !item.labelIds.includes(duplicatesLabelId));
+    // Выключенная кнопка дублей исключает помеченные кадры, включённая — оставляет только их.
+    if (duplicatesLabelId === undefined) return items;
+    return items.filter((item) => item.labelIds.includes(duplicatesLabelId) === filters.duplicates);
   }, [duplicatesLabelId, filters, gallery.items]);
 
   // Загрузка и кадр — это одна запись списка: пока загрузка жива, она показывает свой кадр,
@@ -508,7 +508,8 @@ export default function ProjectScreen() {
           padding={{ top: edge, bottom }}
           selection={selection}
           hud={{
-            showWhenEmpty: filters.duplicates,
+            // Если фильтры спрятали всё, кнопки должны остаться: иначе фильтр не выключить.
+            showWhenEmpty: gallery.items.length > 0 && visibleItems.length === 0,
             primary: {
               kind: 'single',
               label: uploadProgress

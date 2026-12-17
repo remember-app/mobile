@@ -37,7 +37,7 @@ export type GalleryFiltersValue = {
   orientations: Orientation[];
   labelIds: LabelId[];
   uploaderIds: UserId[];
-  /** Скрывать кадры с меткой дублей, оставляя остальные. */
+  /** Выключено — скрывать кадры с меткой дублей; включено — показывать только их. */
   duplicates: boolean;
 };
 
