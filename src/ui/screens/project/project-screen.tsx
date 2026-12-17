@@ -649,7 +649,9 @@ export default function ProjectScreen() {
                     void removeUpload(photo.id);
                     return;
                   }
-                  void removeItem(projectId, photo.id as ProjectItemId);
+                  void removeItem(projectId, photo.id as ProjectItemId).catch(() => {
+                    Alert.alert(t('action.delete'), t('project.deleteFailed', { failed: 1 }));
+                  });
                 }
           }
           info={mediaInfo}

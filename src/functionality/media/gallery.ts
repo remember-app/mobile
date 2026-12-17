@@ -252,7 +252,15 @@ export async function downloadItems(
 export async function removeItem(projectId: ProjectId, itemId: ProjectItemId): Promise<void> {
   const item = itemById(projectId, itemId);
   if (!item) return;
-  await deleteMedia(requireToken(), projectId, item.media.id);
+  try {
+    await deleteMedia(requireToken(), projectId, item.media.id);
+  } catch (error) {
+    // Сервер мог уже удалить кадр и упасть только на чистке файлов в хранилище.
+    console.warn(`deleting item ${itemId} failed, reloading gallery:`, error);
+    await loadGallery(projectId, true);
+    if (itemById(projectId, itemId)) throw error;
+    return;
+  }
   const current = galleryState(projectId);
   emit(projectId, {
     ...current,
@@ -281,7 +289,16 @@ export async function removeItems(
       items: current.items.filter((candidate) => !gone.has(candidate.id)),
     });
   }
-  return { failed: targets.length - gone.size };
+  const rejected = targets.flatMap((target, at) => {
+    const result = results[at];
+    if (result?.status !== 'rejected') return [];
+    console.warn(`deleting item ${target.id} failed:`, result.reason);
+    return [target];
+  });
+  if (rejected.length === 0) return { failed: 0 };
+  // Упадок мог случиться уже после удаления в базе: сверяемся с сервером, что осталось.
+  await loadGallery(projectId, true);
+  return { failed: rejected.filter((target) => itemById(projectId, target.id)).length };
 }
 
 onSignOut(clearGalleries);

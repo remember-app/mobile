@@ -1,5 +1,3 @@
-import * as VideoThumbnails from 'expo-video-thumbnails';
-
 import { currentToken, onSignOut } from '@/functionality/auth/session';
 import { onProjectDeleted } from '@/functionality/project/projects';
 import {
@@ -10,7 +8,7 @@ import {
   resumeUpload,
   startUpload,
 } from '@/integrations/api';
-import { cacheLocalFile, onCacheCleared } from '@/integrations/files/media-cache';
+import { onCacheCleared } from '@/integrations/files/media-cache';
 import { type FilePart, readFilePart } from '@/integrations/files/parts';
 import { putPart } from '@/integrations/storage/upload';
 import type { MediaKind, UploadComplete, UploadedPart, UploadPlan } from '@/models';
@@ -24,11 +22,8 @@ const MAX_FILES = 6;
 const MAX_TRANSFERS = 6;
 /** Частей одного файла одновременно. */
 const PARTS_PER_FILE = 3;
-/** Копирований в хранилище приложения одновременно — упор в диск, а не в сеть. */
-const MAX_COPIES = 3;
 
 const transfer = limiter(MAX_TRANSFERS);
-const copy = limiter(MAX_COPIES);
 
 /** Отменённые во время отправки: работник доиграет текущий шаг и свернётся. */
 const cancelled = new Set<string>();
@@ -93,7 +88,7 @@ type UploadFile = {
 export type QueuedUpload = {
   localId: string;
   projectId: ProjectId | null;
-  /** До подготовки — файл в медиатеке, после — его копия в хранилище приложения. */
+  /** Файл в медиатеке: оттуда читаются части при отправке. */
   uri: string;
   posterUri: string | null;
   fileName: string;
@@ -107,7 +102,6 @@ export type QueuedUpload = {
   uploadId: UploadId | null;
   partBytes: number | null;
   parts: Record<number, string>;
-  prepared: boolean;
   status: 'checking' | 'suspected' | 'waiting' | 'sending' | 'failed';
   error: string | null;
 };
@@ -128,25 +122,6 @@ const localPlaybacks = new Map<string, string>();
 
 export const localPreviewOf = (itemId: string): string | undefined => localPreviews.get(itemId);
 export const localPlaybackOf = (itemId: string): string | undefined => localPlaybacks.get(itemId);
-
-/** Готовит кадр для плитки: фото показывает системный предпросмотр, видео — снятый кадр. */
-async function prepareFile(item: QueuedUpload): Promise<QueuedUpload> {
-  if (item.prepared) return item;
-  return copy(async () => {
-    let posterUri = item.posterUri;
-    if (item.kind === 'video') {
-      try {
-        const shot = await VideoThumbnails.getThumbnailAsync(item.uri, { time: 200, quality: 0.7 });
-        posterUri = await cacheLocalFile(shot.uri, `${item.localId}.jpg`, item.projectId);
-      } catch (error) {
-        console.warn('video thumbnail was not created:', error);
-      }
-    }
-    const patch: Partial<QueuedUpload> = { posterUri, prepared: true };
-    update(item.localId, patch);
-    return { ...item, ...patch };
-  });
-}
 
 export const uploadsState = (): UploadsState => state;
 
@@ -217,7 +192,6 @@ export function enqueueUploads(
       uploadId: null,
       partBytes: null,
       parts: {},
-      prepared: false,
       status: 'waiting',
       error: null,
     };
@@ -253,7 +227,6 @@ export function reserveUploads(projectId: ProjectId, files: ReservedUpload[]): Q
       uploadId: null,
       partBytes: null,
       parts: {},
-      prepared: false,
       status: 'checking',
       error: null,
     }),
@@ -371,8 +344,6 @@ export function markSuspected(localId: string, file: FilledUpload): boolean {
   const item = state.items.find((candidate) => candidate.localId === localId);
   if (item?.status !== 'checking') return false;
   update(localId, { ...file, status: 'suspected' });
-  const marked = state.items.find((candidate) => candidate.localId === localId);
-  if (marked?.kind === 'video') void prepareFile(marked);
   return true;
 }
 
@@ -564,8 +535,7 @@ async function send(item: QueuedUpload, token: string): Promise<Sent | null> {
   // Статус меняем до первого ожидания: отмена должна видеть, что файл уже взят в работу.
   update(item.localId, { status: 'sending' });
   if (cancelled.has(item.localId)) return null;
-  const file = await prepareFile(item);
-  if (cancelled.has(item.localId)) return null;
+  const file = item;
   if (!state.items.some((candidate) => candidate.localId === file.localId)) return null;
   let plan: UploadPlan = await planFor(file, token);
   if (cancelled.has(file.localId)) {
