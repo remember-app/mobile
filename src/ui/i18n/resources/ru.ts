@@ -214,7 +214,7 @@ export const ru: typeof en = {
     denied: 'Нет доступа к фото',
     settings: 'Открыть настройки',
     addCount: 'Добавить {{count}}',
-    selectAll: 'Выбрать за даты воспоминания',
+    selectAll: 'Выбрать все',
     checkFailed: 'Не удалось обновить список кадров',
     contributionMessage: 'Будете ещё добавлять или всё уже загружено?',
   },
