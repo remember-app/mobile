@@ -34,7 +34,7 @@ import { useGalleryViewer } from '@/ui/components/media/gallery-viewer';
 import type { Photo } from '@/ui/components/media/photo-grid';
 import { deviceTileOf, deviceViewerOf } from '@/ui/components/media/photo-item';
 import { useGallerySelection } from '@/ui/gallery-selection';
-import { useProjectCard, useUploadsList } from '@/ui/hooks';
+import { useProjectCard, useUploads } from '@/ui/hooks';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { BackButton, Button, IconButton } from '@/ui/kit/controls/button';
 import { Glass } from '@/ui/kit/primitives/glass';
@@ -75,7 +75,7 @@ export default function PickScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const project = useProjectCard(id as ProjectId);
-  const uploads = useUploadsList();
+  const uploads = useUploads();
   const { color, name, shadow } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -294,54 +294,10 @@ export default function PickScreen() {
     const allPicked = allSelected.current;
     goBack(router);
     askContribution(allPicked);
-    // Читаем лишь на пару десятков файлов вперёд от уже отданных в отправку: остальные
-    // сотни не дёргают медиатеку раньше времени и не мешают открыть выбор файлов снова.
-    const AHEAD = 12;
-    let committed = 0;
     void (async () => {
       try {
         // Дубли ищем по всему набору воспоминания: тянем его параллельно чтению файлов.
         const allPromise = refreshGalleryAll(projectId).catch(() => galleryState(projectId).items);
-        // Файлы читаются параллельно, но отдаются в отправку по порядку списка: каждый
-        // уходит сразу, как только прочитаны его сведения, не дожидаясь остальных.
-        const gates = chosen.map(() => {
-          let resolve!: (entry: Resolved | null) => void;
-          const promise = new Promise<Resolved | null>((done) => {
-            resolve = done;
-          });
-          return { promise, resolve };
-        });
-        let next = 0;
-        void Promise.all(
-          Array.from({ length: Math.min(6, chosen.length) }, async () => {
-            for (;;) {
-              const at = next++;
-              if (at >= chosen.length) return;
-              const asset = chosen[at];
-              const gate = gates[at];
-              if (!asset || !gate) continue;
-              while (at >= committed + AHEAD) {
-                await new Promise<void>((resolve) => setTimeout(resolve, 25));
-              }
-              try {
-                const local = await localOf(asset);
-                gate.resolve({
-                  uri: local.uri,
-                  previewUri: local.previewUri,
-                  fileName: local.fileName,
-                  kind: local.kind,
-                  sizeBytes: local.sizeBytes,
-                  width: asset.width,
-                  height: asset.height,
-                  capturedAt: local.capturedAt,
-                  durationSeconds: local.durationSeconds,
-                });
-              } catch {
-                gate.resolve(null);
-              }
-            }
-          }),
-        );
         // Уже загруженные кадры, сгруппированные по размеру файла: дешёвая проверка на дубль.
         // Сверяем весь набор воспоминания, а не только страницу, которую успели загрузить.
         let known: Map<number, Item[]> | null = null;
@@ -372,30 +328,75 @@ export default function PickScreen() {
             return true;
           });
         const filled = new Set<string>();
+        const handled = new Set<number>();
         let failedReads = 0;
         let budget = availableRef.current;
-        let allEntries: (Resolved | null)[] | null = null;
-        for (let at = 0; at < chosen.length; at += 1) {
-          // Большой набор отдаём пачками, давая интерфейсу перерисоваться между ними.
-          if (at > 0 && at % 25 === 0) {
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          }
-          const gate = gates[at];
+        let aborted = false;
+        const entries: (Resolved | null)[] = new Array(chosen.length).fill(null);
+        let readsFinished!: () => void;
+        const readsDone = new Promise<void>((resolve) => {
+          readsFinished = resolve;
+        });
+        let chain: Promise<void> = Promise.resolve();
+        const take = async (at: number, entry: Resolved | null): Promise<void> => {
           const slot = reserved[at];
-          const entry = gate ? await gate.promise : null;
-          if (!entry || !slot) {
-            if (!entry) failedReads += 1;
-            committed = at + 1;
-            continue;
-          }
-          const bySize = await knownItems();
-          // Тот же размер, пропорции и длительность — скорее всего, кадр уже здесь.
-          const candidates = bySize.get(entry.sizeBytes);
-          if (candidates && looksSame(candidates, entry)) {
+          try {
+            if (aborted) return;
+            if (!entry || !slot) {
+              if (!entry) failedReads += 1;
+              return;
+            }
+            const bySize = await knownItems();
+            // Тот же размер, пропорции и длительность — скорее всего, кадр уже здесь.
+            const candidates = bySize.get(entry.sizeBytes);
+            if (candidates && looksSame(candidates, entry)) {
+              if (
+                markSuspected(slot.localId, {
+                  uri: entry.uri,
+                  previewUri: entry.previewUri,
+                  fileName: entry.fileName,
+                  kind: entry.kind,
+                  sizeBytes: entry.sizeBytes,
+                  capturedAt: entry.capturedAt,
+                  durationSeconds: entry.durationSeconds,
+                })
+              ) {
+                filled.add(slot.localId);
+              }
+              return;
+            }
+            if (budget !== null && entry.sizeBytes > budget) {
+              // Недостающее место спрашиваем один раз за весь остаток: для этого ждём,
+              // пока дочитаются оставшиеся файлы.
+              await readsDone;
+              if (aborted) return;
+              const remaining = entries.reduce(
+                (sum, one, index) => (handled.has(index) ? sum : sum + (one?.sizeBytes ?? 0)),
+                0,
+              );
+              const missing = remaining - budget;
+              if (missing > 0) {
+                const shared = await new Promise<number | null>((resolve) => {
+                  offerStorage(
+                    projectId,
+                    missing,
+                    (amount) => resolve(amount),
+                    () => resolve(null),
+                  );
+                });
+                if (shared === null) {
+                  aborted = true;
+                  return;
+                }
+                budget += shared;
+                availableRef.current = (availableRef.current ?? 0) + shared;
+              }
+            }
+            if (aborted) return;
+            if (budget !== null) budget -= entry.sizeBytes;
             if (
-              markSuspected(slot.localId, {
+              fillUpload(slot.localId, {
                 uri: entry.uri,
-                previewUri: entry.previewUri,
                 fileName: entry.fileName,
                 kind: entry.kind,
                 sizeBytes: entry.sizeBytes,
@@ -405,53 +406,50 @@ export default function PickScreen() {
             ) {
               filled.add(slot.localId);
             }
-            committed = at + 1;
-            continue;
+          } finally {
+            handled.add(at);
           }
-          if (budget !== null && entry.sizeBytes > budget) {
-            // Недостающее место спрашиваем один раз за весь остаток: для этого ждём,
-            // пока дочитаются оставшиеся файлы.
-            if (allEntries === null) {
-              committed = chosen.length;
-              allEntries = await Promise.all(gates.map((one) => one.promise));
-            }
-            const remaining = allEntries
-              .slice(at)
-              .reduce((sum, one) => sum + (one?.sizeBytes ?? 0), 0);
-            const missing = remaining - budget;
-            if (missing > 0) {
-              const shared = await new Promise<number | null>((resolve) => {
-                offerStorage(
-                  projectId,
-                  missing,
-                  (amount) => resolve(amount),
-                  () => resolve(null),
-                );
-              });
-              if (shared === null) {
-                committed = chosen.length;
-                removeUploads(reserved.map((one) => one.localId));
-                settleUploadSession(projectId);
-                return;
+        };
+        // Файлы читаются параллельно; каждый уходит в отправку сразу, как только готов, —
+        // медленный файл не держит остальную пачку.
+        let next = 0;
+        const reading = Promise.all(
+          Array.from({ length: Math.min(6, chosen.length) }, async () => {
+            for (;;) {
+              const at = next++;
+              if (at >= chosen.length) return;
+              const asset = chosen[at];
+              let entry: Resolved | null = null;
+              if (asset) {
+                try {
+                  const local = await localOf(asset);
+                  entry = {
+                    uri: local.uri,
+                    previewUri: local.previewUri,
+                    fileName: local.fileName,
+                    kind: local.kind,
+                    sizeBytes: local.sizeBytes,
+                    width: asset.width,
+                    height: asset.height,
+                    capturedAt: local.capturedAt,
+                    durationSeconds: local.durationSeconds,
+                  };
+                } catch {
+                  entry = null;
+                }
               }
-              budget += shared;
-              availableRef.current = (availableRef.current ?? 0) + shared;
+              entries[at] = entry;
+              chain = chain.then(() => take(at, entry));
             }
-          }
-          if (budget !== null) budget -= entry.sizeBytes;
-          if (
-            fillUpload(slot.localId, {
-              uri: entry.uri,
-              fileName: entry.fileName,
-              kind: entry.kind,
-              sizeBytes: entry.sizeBytes,
-              capturedAt: entry.capturedAt,
-              durationSeconds: entry.durationSeconds,
-            })
-          ) {
-            filled.add(slot.localId);
-          }
-          committed = at + 1;
+          }),
+        );
+        void reading.then(() => readsFinished());
+        await reading;
+        await chain;
+        if (aborted) {
+          removeUploads(reserved.map((slot) => slot.localId));
+          settleUploadSession(projectId);
+          return;
         }
         // Плитки, до которых разбор не дошёл или которые отменили, убираем из галереи.
         removeUploads(
@@ -460,7 +458,6 @@ export default function PickScreen() {
         settleUploadSession(projectId);
         if (failedReads > 0) Alert.alert(t('picker.checkFailed'));
       } catch {
-        committed = chosen.length;
         removeUploads(reserved.map((slot) => slot.localId));
         settleUploadSession(projectId);
         Alert.alert(t('picker.checkFailed'));
