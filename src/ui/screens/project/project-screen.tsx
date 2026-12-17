@@ -74,7 +74,7 @@ import {
   useMontages,
   useProjectCard,
   useProjects,
-  useUploadsList,
+  useUploads,
 } from '@/ui/hooks';
 import { ScreenLogoButton } from '@/ui/kit/chrome/backdrop';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
@@ -97,7 +97,7 @@ export default function ProjectScreen() {
   const labels = useLabels(projectId);
   const members = useMembers(projectId);
   const montages = useMontages(projectId);
-  const uploads = useUploadsList();
+  const uploads = useUploads();
   const avatar = useAvatar();
   const account = useAccount();
   const {
@@ -309,10 +309,6 @@ export default function ProjectScreen() {
     }));
   }, [open === null, photos]);
 
-  if (!project && projects.status !== 'loading') {
-    return <Missing title={t('project.title')} message={t('project.notFound')} />;
-  }
-
   const title = project?.title ?? t('project.title');
   const loading = !project || (gallery.status === 'loading' && gallery.items.length === 0);
   const empty =
@@ -388,6 +384,10 @@ export default function ProjectScreen() {
     }
     return list;
   }, [contributionPrompt, duplicates, failed, projectId, suspected, t]);
+  // Возврат после всех хуков: удалённое воспоминание не должно менять их число в кадре.
+  if (!project && projects.status !== 'loading') {
+    return <Missing title={t('project.title')} message={t('project.notFound')} />;
+  }
   const expandedHeader = banner || notifications.length > 0;
   const top =
     insets.top + space.s2 + 44 + (expandedHeader ? card + space.s2 * 2 + 2 : 0) + space.s2;
