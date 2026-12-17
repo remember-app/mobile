@@ -29,18 +29,13 @@ export type SongPlayer = {
 export function useSongPlayer(options?: {
   onDuration?: (songId: SongId, seconds: number) => void;
 }): SongPlayer {
-  const [source, setSource] = useState<string | null>(null);
-  const player = useAudioPlayer(source);
+  const player = useAudioPlayer();
   const status = useAudioPlayerStatus(player);
   const [song, setSong] = useState<Song | null>(null);
   const [playing, setPlaying] = useState(false);
   const urls = useRef(new Map<SongId, string>());
   const learn = useRef(options?.onDuration);
   learn.current = options?.onDuration;
-
-  useEffect(() => {
-    if (playing && status.isLoaded) player.play();
-  }, [playing, status.isLoaded, player]);
 
   useEffect(() => {
     if (status.didJustFinish) setPlaying(false);
@@ -59,6 +54,7 @@ export function useSongPlayer(options?: {
         setPlaying(false);
       } else {
         if (status.didJustFinish) void player.seekTo(0);
+        player.play();
         setPlaying(true);
       }
       return;
@@ -66,15 +62,12 @@ export function useSongPlayer(options?: {
     try {
       const url = urls.current.get(next.id) ?? (await songUrl(next.id));
       urls.current.set(next.id, url);
-      const local = cachedUrl(url, null, 'music') ?? (await keepUrl(url, null, 'music')) ?? url;
+      const local = cachedUrl(url, null, 'music') ?? url;
+      player.replace(local);
+      player.play();
       setSong(next);
-      if (source === local) {
-        void player.seekTo(0);
-        setPlaying(true);
-        return;
-      }
-      setSource(local);
       setPlaying(true);
+      if (local === url) void keepUrl(url, null, 'music');
     } catch {
       setPlaying(false);
     }
