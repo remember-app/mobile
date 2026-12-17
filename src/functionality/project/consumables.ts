@@ -19,7 +19,8 @@ export async function shareProjectConsumables(
   const token = currentToken();
   if (!token) throw new Error('not signed in');
   await apiShareConsumables(token, projectId, share);
-  await Promise.allSettled([refreshSession(), loadProjects(true), loadMembers(projectId, true)]);
+  // Обновление сведений идёт следом: ответ сервера уже принят, ждать его нечего.
+  void Promise.allSettled([refreshSession(), loadProjects(true), loadMembers(projectId, true)]);
 }
 
 export async function releaseProjectConsumables(

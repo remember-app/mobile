@@ -17,7 +17,7 @@ import {
   markSuspected,
   promptContribution,
   refreshGalleryAll,
-  removeUpload,
+  removeUploads,
   reserveUploads,
   resolveDeviceAsset,
   setContribution,
@@ -369,6 +369,10 @@ export default function PickScreen() {
         let budget = availableRef.current;
         let allEntries: (Resolved | null)[] | null = null;
         for (let at = 0; at < chosen.length; at += 1) {
+          // Большой набор отдаём пачками, давая интерфейсу перерисоваться между ними.
+          if (at > 0 && at % 25 === 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          }
           const gate = gates[at];
           const slot = reserved[at];
           const entry = gate ? await gate.promise : null;
@@ -413,7 +417,7 @@ export default function PickScreen() {
                 );
               });
               if (shared === null) {
-                for (const one of reserved) removeUpload(one.localId);
+                removeUploads(reserved.map((one) => one.localId));
                 settleUploadSession(projectId);
                 return;
               }
@@ -436,13 +440,13 @@ export default function PickScreen() {
           }
         }
         // Плитки, до которых разбор не дошёл или которые отменили, убираем из галереи.
-        for (const slot of reserved) {
-          if (!filled.has(slot.localId)) removeUpload(slot.localId);
-        }
+        removeUploads(
+          reserved.filter((slot) => !filled.has(slot.localId)).map((slot) => slot.localId),
+        );
         settleUploadSession(projectId);
         if (failedReads > 0) Alert.alert(t('picker.checkFailed'));
       } catch {
-        for (const slot of reserved) removeUpload(slot.localId);
+        removeUploads(reserved.map((slot) => slot.localId));
         settleUploadSession(projectId);
         Alert.alert(t('picker.checkFailed'));
       }

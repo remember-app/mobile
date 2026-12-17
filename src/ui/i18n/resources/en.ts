@@ -233,6 +233,7 @@ export const en = {
     title: 'Not enough space',
     message: '{{amount}} short. Share storage from your personal reserve?',
     failed: 'Could not share storage',
+    insufficient: 'Not enough storage in your personal reserve',
   },
   linkImage: {
     hint: 'This button inserts a picture from the clipboard. An image link works too.',

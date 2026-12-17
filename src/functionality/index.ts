@@ -284,6 +284,7 @@ export {
   type QueuedUpload,
   removeProjectUploads,
   removeUpload,
+  removeUploads,
   reserveUploads,
   retryUpload,
   sendSuspected,

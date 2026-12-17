@@ -412,25 +412,42 @@ export function retryUpload(localId: string): void {
 }
 
 export function removeUpload(localId: string): void {
-  const item = state.items.find((candidate) => candidate.localId === localId);
-  if (!item) return;
-  if (item.status === 'sending') cancelled.add(localId);
-  if (item.itemId) {
-    localPreviews.delete(item.itemId);
-    localPlaybacks.delete(item.itemId);
+  removeUploads([localId]);
+}
+
+/** Убирает пачку плиток одним изменением состояния: для сотен отменённых разом. */
+export function removeUploads(localIds: Iterable<string>): void {
+  const ids = new Set(localIds);
+  if (ids.size === 0) return;
+  const targets = state.items.filter((candidate) => ids.has(candidate.localId));
+  if (targets.length === 0) return;
+  const removed = new Map<ProjectId, number>();
+  for (const item of targets) {
+    if (item.status === 'sending') cancelled.add(item.localId);
+    if (item.itemId) {
+      localPreviews.delete(item.itemId);
+      localPlaybacks.delete(item.itemId);
+    }
+    if (item.projectId !== null) {
+      removed.set(item.projectId, (removed.get(item.projectId) ?? 0) + 1);
+    }
   }
-  const remaining = state.items.filter((candidate) => candidate.localId !== localId);
-  if (item.projectId !== null) {
-    const session = sessions.get(item.projectId);
-    if (session) session.total = Math.max(session.done, session.total - 1);
-    if (!remaining.some((candidate) => candidate.projectId === item.projectId)) {
-      sessions.delete(item.projectId);
+  const remaining = state.items.filter((candidate) => !ids.has(candidate.localId));
+  for (const [projectId, count] of removed) {
+    const session = sessions.get(projectId);
+    if (session) session.total = Math.max(session.done, session.total - count);
+    if (!remaining.some((candidate) => candidate.projectId === projectId)) {
+      sessions.delete(projectId);
     }
   }
   emit({ ...state, items: remaining });
   const token = currentToken();
-  if (token && item.uploadId) {
-    void cancelUpload(token, item.projectId, item.uploadId, true).catch(() => undefined);
+  if (token) {
+    for (const item of targets) {
+      if (item.uploadId) {
+        void cancelUpload(token, item.projectId, item.uploadId, true).catch(() => undefined);
+      }
+    }
   }
 }
 

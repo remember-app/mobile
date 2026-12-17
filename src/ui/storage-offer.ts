@@ -1,6 +1,7 @@
 import { Alert } from 'react-native';
 
 import { shareProjectConsumables } from '@/functionality';
+import { isApiError } from '@/integrations/api';
 import type { ProjectId } from '@/types/id';
 import { size } from '@/ui/format';
 import { i18n } from '@/ui/i18n';
@@ -26,8 +27,15 @@ export function offerStorage(
         onPress: () => {
           void shareProjectConsumables(projectId, { storage: amount })
             .then(() => after?.(amount))
-            .catch(() => {
-              Alert.alert(i18n.t('storageOffer.failed'));
+            .catch((error) => {
+              console.warn(`sharing ${amount} bytes with project ${projectId} failed:`, error);
+              const insufficient = isApiError(error) && error.status === 409;
+              // На iOS новый алерт сразу при закрытии предыдущего может потеряться.
+              setTimeout(() => {
+                Alert.alert(
+                  i18n.t(insufficient ? 'storageOffer.insufficient' : 'storageOffer.failed'),
+                );
+              }, 350);
               declined?.();
             });
         },
