@@ -37,8 +37,10 @@ import {
   subscribeSuggestions,
   subscribeSystemMedia,
   subscribeUploads,
+  subscribeUploadsList,
   suggestionsState,
   systemMediaState,
+  uploadsListState,
   uploadsState,
   watchMontages,
 } from '@/functionality';
@@ -84,6 +86,20 @@ export function useContributionPrompt(projectId: ProjectId) {
 export const useAvatar = () => useStore(subscribeAvatar, avatarState);
 export const useProjects = () => useStore(subscribeProjects, projectsState);
 export const useUploads = () => useStore(subscribeUploads, uploadsState);
+/** Список загрузок без хода отправки: перерисовывается только при смене состава и статусов. */
+export const useUploadsList = () => useStore(subscribeUploadsList, uploadsListState);
+
+/** Ход одной загрузки числом: кружок на плитке не перерисовывается из-за соседних файлов. */
+export function useUploadProgress(localId?: string): number {
+  const read = useCallback(() => {
+    if (!localId) return 0;
+    const upload = uploadsState().items.find((item) => item.localId === localId);
+    if (!upload || upload.partBytes === null) return 0;
+    const total = Math.ceil(upload.sizeBytes / upload.partBytes);
+    return total > 0 ? Object.keys(upload.parts).length / total : 0;
+  }, [localId]);
+  return useSyncExternalStore(subscribeUploads, read, read);
+}
 export const useContacts = () => useStore(subscribeContacts, contactsState);
 export const useSuggestions = () => useStore(subscribeSuggestions, suggestionsState);
 export const usePush = () => useStore(subscribePush, pushState);

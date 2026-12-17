@@ -3,9 +3,8 @@ import { Check, CircleX, Copy, Star, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { progressOf } from '@/functionality';
 import { cachedUrl } from '@/integrations/files/media-cache';
-import { useUploads } from '@/ui/hooks';
+import { useUploadProgress } from '@/ui/hooks';
 import { CircularProgress } from '@/ui/kit/display/circular-progress';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Image } from '@/ui/kit/primitives/image';
@@ -24,10 +23,7 @@ export type TileUpload = {
 
 /** Свой прогресс на плитку: отправка обновляет только кольцо, а не весь список кадров. */
 function UploadRing({ localId, color }: { localId?: string; color: string }) {
-  const uploads = useUploads();
-  const upload = localId ? uploads.items.find((item) => item.localId === localId) : undefined;
-  const progress = upload ? progressOf(upload) : null;
-  const value = progress && progress.total > 0 ? progress.done / progress.total : 0;
+  const value = useUploadProgress(localId);
   return (
     <CircularProgress
       value={value}

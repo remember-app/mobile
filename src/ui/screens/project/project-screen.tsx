@@ -74,7 +74,7 @@ import {
   useMontages,
   useProjectCard,
   useProjects,
-  useUploads,
+  useUploadsList,
 } from '@/ui/hooks';
 import { ScreenLogoButton } from '@/ui/kit/chrome/backdrop';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
@@ -97,7 +97,7 @@ export default function ProjectScreen() {
   const labels = useLabels(projectId);
   const members = useMembers(projectId);
   const montages = useMontages(projectId);
-  const uploads = useUploads();
+  const uploads = useUploadsList();
   const avatar = useAvatar();
   const account = useAccount();
   const {

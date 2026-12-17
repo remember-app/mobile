@@ -34,7 +34,7 @@ import { useGalleryViewer } from '@/ui/components/media/gallery-viewer';
 import type { Photo } from '@/ui/components/media/photo-grid';
 import { deviceTileOf, deviceViewerOf } from '@/ui/components/media/photo-item';
 import { useGallerySelection } from '@/ui/gallery-selection';
-import { useProjectCard, useUploads } from '@/ui/hooks';
+import { useProjectCard, useUploadsList } from '@/ui/hooks';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { BackButton, Button, IconButton } from '@/ui/kit/controls/button';
 import { Glass } from '@/ui/kit/primitives/glass';
@@ -75,7 +75,7 @@ export default function PickScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const project = useProjectCard(id as ProjectId);
-  const uploads = useUploads();
+  const uploads = useUploadsList();
   const { color, name, shadow } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -294,6 +294,10 @@ export default function PickScreen() {
     const allPicked = allSelected.current;
     goBack(router);
     askContribution(allPicked);
+    // Читаем лишь на пару десятков файлов вперёд от уже отданных в отправку: остальные
+    // сотни не дёргают медиатеку раньше времени и не мешают открыть выбор файлов снова.
+    const AHEAD = 12;
+    let committed = 0;
     void (async () => {
       try {
         // Дубли ищем по всему набору воспоминания: тянем его параллельно чтению файлов.
@@ -316,6 +320,9 @@ export default function PickScreen() {
               const asset = chosen[at];
               const gate = gates[at];
               if (!asset || !gate) continue;
+              while (at >= committed + AHEAD) {
+                await new Promise<void>((resolve) => setTimeout(resolve, 25));
+              }
               try {
                 const local = await localOf(asset);
                 gate.resolve({
@@ -378,6 +385,7 @@ export default function PickScreen() {
           const entry = gate ? await gate.promise : null;
           if (!entry || !slot) {
             if (!entry) failedReads += 1;
+            committed = at + 1;
             continue;
           }
           const bySize = await knownItems();
@@ -397,12 +405,16 @@ export default function PickScreen() {
             ) {
               filled.add(slot.localId);
             }
+            committed = at + 1;
             continue;
           }
           if (budget !== null && entry.sizeBytes > budget) {
             // Недостающее место спрашиваем один раз за весь остаток: для этого ждём,
             // пока дочитаются оставшиеся файлы.
-            allEntries ??= await Promise.all(gates.map((one) => one.promise));
+            if (allEntries === null) {
+              committed = chosen.length;
+              allEntries = await Promise.all(gates.map((one) => one.promise));
+            }
             const remaining = allEntries
               .slice(at)
               .reduce((sum, one) => sum + (one?.sizeBytes ?? 0), 0);
@@ -417,6 +429,7 @@ export default function PickScreen() {
                 );
               });
               if (shared === null) {
+                committed = chosen.length;
                 removeUploads(reserved.map((one) => one.localId));
                 settleUploadSession(projectId);
                 return;
@@ -438,6 +451,7 @@ export default function PickScreen() {
           ) {
             filled.add(slot.localId);
           }
+          committed = at + 1;
         }
         // Плитки, до которых разбор не дошёл или которые отменили, убираем из галереи.
         removeUploads(
@@ -446,6 +460,7 @@ export default function PickScreen() {
         settleUploadSession(projectId);
         if (failedReads > 0) Alert.alert(t('picker.checkFailed'));
       } catch {
+        committed = chosen.length;
         removeUploads(reserved.map((slot) => slot.localId));
         settleUploadSession(projectId);
         Alert.alert(t('picker.checkFailed'));
