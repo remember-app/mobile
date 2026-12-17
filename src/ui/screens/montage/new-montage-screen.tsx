@@ -32,6 +32,7 @@ import {
 } from '@/functionality';
 import { isApiError } from '@/integrations/api';
 import {
+  isDuplicatesLabel,
   itemDate,
   itemThumb,
   type MontageLevel,
@@ -263,15 +264,16 @@ export default function NewMontageScreen() {
   const chosenSongs = songs.filter((song) => draft.musicIds.includes(song.originalId));
 
   const included = useMemo(() => new Set(draft.includeItemIds), [draft.includeItemIds]);
+  const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
 
   const shots = useMemo(() => {
-    const visible = filterItems(gallery.items, filters);
+    const visible = filterItems(gallery.items, filters, duplicatesLabelId);
     return [...visible].sort((left, right) => {
       const leftAt = itemDate(left).getTime();
       const rightAt = itemDate(right).getTime();
       return filters.sort === 'new' ? rightAt - leftAt : leftAt - rightAt;
     });
-  }, [filters, gallery.items]);
+  }, [duplicatesLabelId, filters, gallery.items]);
 
   const media = useGalleryMedia(shots);
   const shotIds = useMemo(() => shots.map((item) => item.id), [shots]);
@@ -674,6 +676,7 @@ export default function NewMontageScreen() {
             filters={filters}
             labels={labels.labels}
             members={members.members}
+            fields={{ labels: true, uploaders: true, duplicates: true }}
             onChange={setFilters}
           />
         </View>

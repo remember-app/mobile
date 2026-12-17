@@ -50,7 +50,11 @@ export const NO_FILTERS: GalleryFiltersValue = {
   duplicates: false,
 };
 
-export function filterItems(items: readonly Item[], filters: GalleryFiltersValue): Item[] {
+export function filterItems(
+  items: readonly Item[],
+  filters: GalleryFiltersValue,
+  duplicatesLabelId?: LabelId,
+): Item[] {
   return items.filter((item) => {
     if (filters.kinds.length > 0 && !filters.kinds.includes(item.kind)) return false;
     const size = item.media.meta.dimensions;
@@ -69,6 +73,12 @@ export function filterItems(items: readonly Item[], filters: GalleryFiltersValue
       (!item.uploader || !filters.uploaderIds.includes(item.uploader.id))
     ) {
       return false;
+    }
+    // Метка дублей: выключено — помеченные кадры исключены, включено — остаются только они.
+    // Явно выбранная метка сильнее: тогда показываем её кадры, иначе выбор давал бы пусто.
+    if (duplicatesLabelId !== undefined && !filters.labelIds.includes(duplicatesLabelId)) {
+      const marked = item.labelIds.includes(duplicatesLabelId);
+      if (marked !== filters.duplicates) return false;
     }
     return true;
   });
