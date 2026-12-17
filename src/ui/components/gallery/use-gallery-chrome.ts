@@ -8,11 +8,14 @@ export function useGalleryChrome({
   canSelect = true,
   selecting: forcedSelecting,
   onSelectingChange,
+  revealActions = false,
 }: {
   selectionDefault?: boolean;
   canSelect?: boolean;
   selecting?: boolean;
   onSelectingChange?: (next: boolean) => void;
+  /** Держать боковые кнопки открытыми, даже когда листать нечего. */
+  revealActions?: boolean;
 }) {
   const chrome = useSharedValue(0);
   const filterAnim = useSharedValue(0);
@@ -31,7 +34,7 @@ export function useGalleryChrome({
 
   // Скрытие в просмотрщике не должно сбрасывать состояние: худ возвращается уже тем,
   // каким он должен быть сейчас, без мелькания основной кнопки.
-  const actionsOpen = scrolled || filtering;
+  const actionsOpen = scrolled || filtering || revealActions;
 
   useEffect(() => {
     chrome.value = withTiming(actionsOpen ? 1 : 0, { duration: 200 });

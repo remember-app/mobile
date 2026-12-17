@@ -111,6 +111,8 @@ export function GalleryScreen({
     canSelect: Boolean(hud?.canSelect),
     selecting: hud?.selecting,
     onSelectingChange: hud?.onSelectingChange,
+    // Пустая сетка не листается: если худ всё же показан, его кнопки должны остаться доступны.
+    revealActions: photos.length === 0 && Boolean(hud?.showWhenEmpty),
   });
   const selecting = hud ? chrome.selecting : Boolean(onSelect);
   const shownPhotos =

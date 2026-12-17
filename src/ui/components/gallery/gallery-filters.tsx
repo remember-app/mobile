@@ -13,14 +13,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import {
-  displayName,
-  type Item,
-  isDuplicatesLabel,
-  type Label,
-  type MediaKind,
-  type Member,
-} from '@/models';
+import { displayName, type Item, type Label, type MediaKind, type Member } from '@/models';
 import type { LabelId, UserId } from '@/types/id';
 import { IconButton } from '@/ui/kit/controls/button';
 import { Avatar } from '@/ui/kit/primitives/avatar';
@@ -37,6 +30,8 @@ export type GalleryFiltersValue = {
   orientations: Orientation[];
   labelIds: LabelId[];
   uploaderIds: UserId[];
+  /** Показывать только кадры, которые повторяют другие (подбор по отпечаткам). */
+  duplicates: boolean;
 };
 
 export const NO_FILTERS: GalleryFiltersValue = {
@@ -45,6 +40,7 @@ export const NO_FILTERS: GalleryFiltersValue = {
   orientations: [],
   labelIds: [],
   uploaderIds: [],
+  duplicates: false,
 };
 
 export function filterItems(items: readonly Item[], filters: GalleryFiltersValue): Item[] {
@@ -77,7 +73,8 @@ export function isFiltered(value: GalleryFiltersValue): boolean {
     value.kinds.length > 0 ||
     value.orientations.length > 0 ||
     value.labelIds.length > 0 ||
-    value.uploaderIds.length > 0
+    value.uploaderIds.length > 0 ||
+    value.duplicates
   );
 }
 
@@ -91,6 +88,7 @@ function toggle<T>(list: T[], value: T): T[] {
 export type GalleryFilterFields = {
   labels: boolean;
   uploaders: boolean;
+  duplicates?: boolean;
 };
 
 export const ALL_FILTER_FIELDS: GalleryFilterFields = {
@@ -125,9 +123,6 @@ export function GalleryFiltersPanel({
     { value: 'vertical', icon: RectangleVertical, label: t('filter.vertical') },
     { value: 'horizontal', icon: RectangleHorizontal, label: t('filter.horizontal') },
   ];
-  // Системная метка дублей: блок фильтрует по ней, пока метки нет — он неактивен.
-  const duplicates = labels.find(isDuplicatesLabel);
-  const duplicatesOn = duplicates !== undefined && value.labelIds.includes(duplicates.id);
 
   return (
     <View style={styles.panel}>
@@ -164,21 +159,12 @@ export function GalleryFiltersPanel({
           selected={value.kinds}
           onToggle={(kind) => set('kinds', toggle(value.kinds, kind))}
         />
-        {fields.labels ? (
+        {fields.duplicates ? (
           <IconGroup
             label={t('filter.duplicates')}
-            options={[
-              {
-                value: 'duplicates',
-                icon: CopySlash,
-                label: t('filter.duplicates'),
-                disabled: !duplicates,
-              },
-            ]}
-            selected={duplicatesOn ? ['duplicates'] : []}
-            onToggle={() => {
-              if (duplicates) set('labelIds', toggle(value.labelIds, duplicates.id));
-            }}
+            options={[{ value: 'duplicates', icon: CopySlash, label: t('filter.duplicates') }]}
+            selected={value.duplicates ? ['duplicates'] : []}
+            onToggle={() => set('duplicates', !value.duplicates)}
           />
         ) : null}
         <IconGroup
@@ -238,7 +224,7 @@ function IconGroup<T extends string>({
   onToggle,
 }: {
   label: string;
-  options: { value: T; icon: IconComponent; label: string; disabled?: boolean }[];
+  options: { value: T; icon: IconComponent; label: string }[];
   selected: T[];
   onToggle: (value: T) => void;
 }) {
@@ -253,8 +239,7 @@ function IconGroup<T extends string>({
             key={option.value}
             accessibilityRole="togglebutton"
             accessibilityLabel={option.label}
-            accessibilityState={{ checked: on, disabled: option.disabled }}
-            disabled={option.disabled}
+            accessibilityState={{ checked: on }}
             onPress={() => onToggle(option.value)}
             style={styles.iconCell}
           >
@@ -262,7 +247,7 @@ function IconGroup<T extends string>({
               icon={option.icon}
               size={22}
               stroke={2.2}
-              color={option.disabled ? color.faint : on ? color.paper : color.muted}
+              color={on ? color.paper : color.muted}
               fill={on ? color.paper : 'none'}
             />
           </Pressable>
