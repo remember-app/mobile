@@ -7,7 +7,6 @@ import {
   RectangleHorizontal,
   RectangleVertical,
   Video,
-  X,
 } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +21,6 @@ import {
   type Member,
 } from '@/models';
 import type { LabelId, UserId } from '@/types/id';
-import { IconButton } from '@/ui/kit/controls/button';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Icon, type IconComponent } from '@/ui/kit/primitives/icon';
 import { Text } from '@/ui/kit/primitives/text';
@@ -149,8 +147,9 @@ export function GalleryFiltersPanel({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={value.sort === 'new' ? t('filter.newest') : t('filter.oldest')}
+          hitSlop={8}
           onPress={() => set('sort', value.sort === 'new' ? 'old' : 'new')}
-          style={styles.side}
+          style={[styles.side, styles.start]}
         >
           <Icon
             icon={value.sort === 'new' ? ArrowDown : ArrowUp}
@@ -162,14 +161,17 @@ export function GalleryFiltersPanel({
         <Text role="control" tone="paper">
           {t('filter.title')}
         </Text>
-        <IconButton
-          icon={X}
-          label={t('filter.reset')}
-          tone="ghost"
-          size={32}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('filter.reset')}
+          hitSlop={8}
           onPress={() => onChange(NO_FILTERS)}
-          style={styles.side}
-        />
+          style={[styles.side, styles.end]}
+        >
+          <Text role="meta" tone="paper">
+            {t('filter.reset')}
+          </Text>
+        </Pressable>
       </View>
       <View style={styles.controls}>
         <IconGroup
@@ -313,10 +315,17 @@ const useStyles = themed(({ color }) =>
       justifyContent: 'space-between',
     },
     side: {
-      width: 32,
       height: 32,
+      flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
+    },
+    start: {
+      flex: 1,
+      justifyContent: 'flex-start',
+    },
+    end: {
+      flex: 1,
+      justifyContent: 'flex-end',
     },
     controls: {
       flexDirection: 'row',

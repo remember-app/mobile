@@ -196,7 +196,7 @@ export const en = {
     duplicates: 'Duplicates',
     labels: 'Labels',
     uploader: 'Uploaded by',
-    reset: 'Reset',
+    reset: 'Clear',
   },
   picker: {
     clear: 'Clear selection',
