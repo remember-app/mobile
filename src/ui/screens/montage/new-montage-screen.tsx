@@ -47,7 +47,7 @@ import {
   filterItems,
   type GalleryFiltersValue,
   isFiltered,
-  itemDays,
+  memoryDays,
   NO_FILTERS,
 } from '@/ui/components/gallery/gallery-filters';
 import { GalleryViewer, useGalleryViewer } from '@/ui/components/media/gallery-viewer';
@@ -266,7 +266,13 @@ export default function NewMontageScreen() {
 
   const included = useMemo(() => new Set(draft.includeItemIds), [draft.includeItemIds]);
   const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
-  const dates = useMemo(() => itemDays(gallery.items), [gallery.items]);
+  // Даты берём у самого воспоминания, а не из подгруженных кадров: там их не все сразу.
+  const eventStart = project?.eventStart;
+  const eventEnd = project?.eventEnd;
+  const dates = useMemo(
+    () => (eventStart ? memoryDays(eventStart, eventEnd ?? null) : []),
+    [eventStart, eventEnd],
+  );
 
   const shots = useMemo(() => {
     const visible = filterItems(gallery.items, filters, duplicatesLabelId);

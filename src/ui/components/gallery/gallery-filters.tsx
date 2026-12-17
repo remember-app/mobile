@@ -60,15 +60,17 @@ export function dateKey(value: Date): string {
   return `${value.getFullYear()}-${month}-${day}`;
 }
 
-/** Дни, на которые в списке есть кадры, по возрастанию. */
-export function itemDays(items: readonly Item[]): Date[] {
-  const days = new Map<string, Date>();
-  for (const item of items) {
-    const at = itemDate(item);
-    const key = dateKey(at);
-    if (!days.has(key)) days.set(key, at);
+/** Дни воспоминания: от начала события до конца включительно. */
+export function memoryDays(start: Date, end: Date | null): Date[] {
+  const last = end ?? start;
+  const days: Date[] = [];
+  const at = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  const endAt = new Date(last.getFullYear(), last.getMonth(), last.getDate());
+  while (at.getTime() <= endAt.getTime()) {
+    days.push(new Date(at));
+    at.setDate(at.getDate() + 1);
   }
-  return [...days.values()].sort((left, right) => left.getTime() - right.getTime());
+  return days;
 }
 
 export function filterItems(
