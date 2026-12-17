@@ -113,10 +113,7 @@ export type UploadsState = {
 };
 
 let state: UploadsState = { items: [], sending: false, duplicates: [] };
-/** Снимок без продвижения частей: экраны не перерисовываются на каждый отправленный кусок. */
-let listState: UploadsState = state;
 const listeners = new Set<() => void>();
-const listListeners = new Set<() => void>();
 const completed = new Set<
   (upload: UploadComplete, projectId: ProjectId | null, localId: string) => void | Promise<void>
 >();
@@ -127,19 +124,11 @@ export const localPreviewOf = (itemId: string): string | undefined => localPrevi
 export const localPlaybackOf = (itemId: string): string | undefined => localPlaybacks.get(itemId);
 
 export const uploadsState = (): UploadsState => state;
-export const uploadsListState = (): UploadsState => listState;
 
 export const subscribeUploads = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-  };
-};
-
-export const subscribeUploadsList = (listener: () => void): (() => void) => {
-  listListeners.add(listener);
-  return () => {
-    listListeners.delete(listener);
   };
 };
 
@@ -156,12 +145,9 @@ export function onUploaded(
   };
 }
 
-function emit(next: UploadsState, quiet = false): void {
+function emit(next: UploadsState): void {
   state = next;
   for (const listener of listeners) listener();
-  if (quiet) return;
-  listState = next;
-  for (const listener of listListeners) listener();
 }
 
 function update(localId: string, patch: Partial<QueuedUpload>): void {
@@ -533,17 +519,14 @@ async function planFor(item: QueuedUpload, token: string): Promise<UploadPlan> {
 
 /** Части одного файла записываются из нескольких работников — сводим их к последнему состоянию. */
 function addPart(localId: string, number: number, etag: string): void {
-  emit(
-    {
-      ...state,
-      items: state.items.map((item) =>
-        item.localId === localId
-          ? { ...item, parts: { ...item.parts, [number]: etag }, error: null }
-          : item,
-      ),
-    },
-    true,
-  );
+  emit({
+    ...state,
+    items: state.items.map((item) =>
+      item.localId === localId
+        ? { ...item, parts: { ...item.parts, [number]: etag }, error: null }
+        : item,
+    ),
+  });
 }
 
 type Sent = { item: QueuedUpload; done: UploadComplete };

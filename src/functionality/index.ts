@@ -290,10 +290,8 @@ export {
   sendSuspected,
   settleUploadSession,
   subscribeUploads,
-  subscribeUploadsList,
   type UploadsState,
   uploadSessionOf,
-  uploadsListState,
   uploadsState,
 } from './upload/queue';
 export { uploadFileOnce } from './upload/single';
