@@ -296,6 +296,8 @@ export default function PickScreen() {
     askContribution(allPicked);
     void (async () => {
       try {
+        // Дубли ищем по всему набору воспоминания: тянем его параллельно чтению файлов, а не после.
+        const allPromise = refreshGalleryAll(projectId).catch(() => galleryState(projectId).items);
         // Сведения о всём наборе читаем до отправки: место проверяем один раз, заранее.
         const entries: (Resolved | null)[] = new Array(chosen.length).fill(null);
         let next = 0;
@@ -348,7 +350,7 @@ export default function PickScreen() {
         // Уже загруженные кадры, сгруппированные по размеру файла: дешёвая проверка на дубль.
         // Сверяем весь набор воспоминания, а не только страницу, которую успели загрузить.
         const known = new Map<number, Item[]>();
-        const all = await refreshGalleryAll(projectId).catch(() => galleryState(projectId).items);
+        const all = await allPromise;
         for (const item of all) {
           const list = known.get(item.media.bytes);
           if (list) list.push(item);

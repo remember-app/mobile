@@ -242,7 +242,7 @@ export function reserveUploads(projectId: ProjectId, files: ReservedUpload[]): Q
       localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
       projectId,
       uri: '',
-      posterUri: file.kind === 'photo' ? file.previewUri : null,
+      posterUri: file.previewUri,
       fileName: file.fileName,
       kind: file.kind,
       sizeBytes: 0,
