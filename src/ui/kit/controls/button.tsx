@@ -145,6 +145,7 @@ type RoundTone =
   | 'danger';
 export function IconButton({
   icon,
+  text,
   label,
   onPress,
   size = height.roundBar,
@@ -158,6 +159,7 @@ export function IconButton({
   style,
 }: {
   icon: IconComponent;
+  text?: string;
   label: string;
   onPress?: () => void;
   size?: number;
@@ -207,15 +209,21 @@ export function IconButton({
         style,
       ]}
     >
-      <View style={drawn?.shiftX ? { transform: [{ translateX: drawn.shiftX }] } : null}>
-        <Icon
-          icon={icon}
-          size={drawn?.size ?? roundGlyphSize(size)}
-          stroke={drawn?.stroke}
-          color={glyph}
-          fill={tone === 'video' || drawn?.filled ? glyph : undefined}
-        />
-      </View>
+      {text !== undefined ? (
+        <Text role="controlLg" style={{ color: glyph }}>
+          {text}
+        </Text>
+      ) : (
+        <View style={drawn?.shiftX ? { transform: [{ translateX: drawn.shiftX }] } : null}>
+          <Icon
+            icon={icon}
+            size={drawn?.size ?? roundGlyphSize(size)}
+            stroke={drawn?.stroke}
+            color={glyph}
+            fill={tone === 'video' || drawn?.filled ? glyph : undefined}
+          />
+        </View>
+      )}
       {dot ? (
         <View
           style={[

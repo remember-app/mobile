@@ -107,8 +107,6 @@ export default function PickScreen() {
   useEffect(() => {
     if (preview === null) setClosingPreview(false);
   }, [preview]);
-  const selectedRef = useRef<ReadonlySet<string>>(selection.ids);
-  selectedRef.current = selection.ids;
   const resolved = useRef(new Map<string, Awaited<ReturnType<typeof resolveDeviceAsset>>>());
   const resolving = useRef(
     new Map<string, Promise<Awaited<ReturnType<typeof resolveDeviceAsset>>>>(),
@@ -206,14 +204,6 @@ export default function PickScreen() {
     resolving.current.set(asset.id, promise);
     return promise;
   }, []);
-
-  const toggle = (asset: DeviceAsset) => {
-    if (selectedRef.current.has(asset.id)) {
-      selection.deselect(asset.id);
-      return;
-    }
-    selection.select(asset.id);
-  };
 
   const loadRange = async () => {
     if (from === null || loadingRange.current) return;
@@ -533,9 +523,11 @@ export default function PickScreen() {
               onCloseStart={() => setClosingPreview(true)}
               onIndex={onIndex}
               measureRef={measureTile}
-              onSelect={(index) => {
+              onSelect={(index, selected) => {
                 const asset = visible[index];
-                if (asset) toggle(asset);
+                if (!asset) return;
+                if (selected) selection.select(asset.id);
+                else selection.deselect(asset.id);
               }}
               selection={selection}
               hud={{

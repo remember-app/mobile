@@ -65,7 +65,7 @@ export default function MovieFramesScreen() {
     [items, media, selection, used],
   );
   const viewer = useMemo(() => items.map((item) => viewerOf(item, media)), [items, media]);
-  const galleryScreen = useGalleryScreen(photos, viewer, selection);
+  const galleryScreen = useGalleryScreen();
 
   const bar = <BackBar title={t('montage.movie.framesTitle')} />;
 

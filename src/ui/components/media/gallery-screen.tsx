@@ -14,23 +14,12 @@ import type { MeasureTile, Photo, Rect } from './photo-grid';
 import { PhotoGrid } from './photo-grid';
 import type { ViewerPhoto } from './photo-viewer';
 
-export function useGalleryScreen(
-  photos: readonly Photo[],
-  viewerPhotos: readonly ViewerPhoto[],
-  selection?: GallerySelection<string>,
-) {
+export function useGalleryScreen() {
   const viewer = useGalleryViewer();
   return {
     ...viewer,
-    viewerPhotos,
     onOpen: (index: number, rect?: Rect) => viewer.open(index, rect),
     onClose: viewer.close,
-    onSelect: selection
-      ? (index: number) => {
-          const photo = photos[index];
-          if (photo) selection.toggle(photo.id);
-        }
-      : undefined,
   };
 }
 
@@ -67,7 +56,7 @@ type Props = {
   measureRef?: MutableRefObject<MeasureTile | null>;
   onLoadMore?: () => void;
   onScroll?: (offset: number) => void;
-  onSelect?: (index: number) => void;
+  onSelect?: (index: number, selected: boolean) => void;
   onRequire?: (index: number) => void;
   padding: { top: number; bottom: number };
   selection?: GallerySelection<string>;
@@ -79,7 +68,6 @@ type Props = {
   empty?: ReactNode;
   header?: ReactNode | ((progress: SharedValue<number>) => ReactNode);
   footer?: ReactNode;
-  emptyMark?: boolean;
   hud?: GalleryHudConfig;
 };
 
@@ -106,7 +94,6 @@ export function GalleryScreen({
   empty,
   header,
   footer,
-  emptyMark,
   hud,
 }: Props) {
   // Пустая сетка не листается: если худ всё же показан, его кнопки должны остаться доступны.
@@ -121,6 +108,18 @@ export function GalleryScreen({
     revealActions,
   });
   const selecting = hud ? chrome.selecting : Boolean(onSelect);
+  const canSelect = hud ? Boolean(hud.canSelect) : onSelect !== undefined;
+  const selectable = selecting || canSelect;
+  const selectPhoto = (index: number, selected: boolean) => {
+    if (onSelect) {
+      onSelect(index, selected);
+      return;
+    }
+    const photo = photos[index];
+    if (!photo || !selection) return;
+    if (selected) selection.select(photo.id);
+    else selection.deselect(photo.id);
+  };
   const hidesSelection = hud !== undefined && !selecting;
   // Список не пересобирается на открытие/закрытие просмотрщика: иначе сетка
   // каждый раз заново раскладывает все кадры прямо во время анимации.
@@ -154,12 +153,13 @@ export function GalleryScreen({
         <PhotoGrid
           photos={shownPhotos}
           onOpen={onOpen}
-          onSelect={selecting ? onSelect : undefined}
+          selecting={selecting}
+          onSelect={selectable ? selectPhoto : undefined}
+          onSelectingChange={canSelect ? chrome.setSelecting : undefined}
           onRequire={onRequire}
           padding={padding}
           blankIndex={viewer?.index ?? null}
           measureRef={measureRef}
-          emptyMark={emptyMark}
           onLoadOlder={onLoadMore}
           onScroll={
             hud
@@ -175,8 +175,10 @@ export function GalleryScreen({
       {hud && !loading && (photos.length > 0 || hud.showWhenEmpty) ? (
         <GalleryHud
           chrome={chrome.chrome}
+          selectionChrome={chrome.selectionChrome}
           filterAnim={chrome.filterAnim}
           actionsOpen={chrome.actionsOpen}
+          selectionOpen={chrome.selectionOpen}
           scrolled={chrome.scrolled}
           revealActions={revealActions}
           hidden={viewer !== null && !closing}
@@ -194,6 +196,7 @@ export function GalleryScreen({
           rightButtons={hud.rightButtons}
           selecting={chrome.selecting}
           canSelect={Boolean(hud.canSelect)}
+          selectedCount={selection?.ids.size ?? 0}
           onSelectingToggle={chrome.toggleSelecting}
           selectionTools={hud.selectionTools}
           renderSelectionActions={hud.renderSelectionActions}
@@ -214,9 +217,11 @@ export function GalleryScreen({
         selected={selecting && viewing ? selection?.has(viewing.id) : undefined}
         onSelect={
           selecting && viewing
-            ? onSelect
-              ? () => onSelect(viewingIndex)
-              : () => selection?.toggle(viewing.id)
+            ? () =>
+                selectPhoto(
+                  viewingIndex,
+                  !(selection ? selection.has(viewing.id) : photos[viewingIndex]?.selected),
+                )
             : undefined
         }
         info={info}

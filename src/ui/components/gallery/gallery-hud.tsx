@@ -32,8 +32,10 @@ export type GalleryPrimary =
 
 type Props = {
   chrome: SharedValue<number>;
+  selectionChrome: SharedValue<number>;
   filterAnim: SharedValue<number>;
   actionsOpen: boolean;
+  selectionOpen: boolean;
   /** Экран прокручен: главная кнопка уезжает вниз. */
   scrolled: boolean;
   /** Боковые кнопки закреплены: не прячутся при прокрутке. */
@@ -53,6 +55,7 @@ type Props = {
   rightButtons?: number;
   selecting: boolean;
   canSelect: boolean;
+  selectedCount: number;
   onSelectingToggle: () => void;
   selectionTools?: ReactNode;
   renderSelectionActions?: (progress: SharedValue<number>) => ReactNode;
@@ -61,8 +64,10 @@ type Props = {
 
 export function GalleryHud({
   chrome,
+  selectionChrome,
   filterAnim,
   actionsOpen,
+  selectionOpen,
   scrolled,
   revealActions = false,
   hidden,
@@ -80,6 +85,7 @@ export function GalleryHud({
   rightButtons = 1,
   selecting,
   canSelect,
+  selectedCount,
   onSelectingToggle,
   selectionTools,
   renderSelectionActions,
@@ -90,10 +96,15 @@ export function GalleryHud({
   const actions = useSharedValue(0);
   const primaryFade = useSharedValue(1);
   const scrollFade = useSharedValue(0);
+  const filterShown = useSharedValue(0);
 
   useEffect(() => {
     actions.value = withTiming(selecting ? 1 : 0, { duration: 200 });
   }, [actions, selecting]);
+
+  useEffect(() => {
+    filterShown.value = withTiming(selecting || actionsOpen ? 1 : 0, { duration: 200 });
+  }, [actionsOpen, filterShown, selecting]);
 
   useEffect(() => {
     primaryFade.value = withTiming(filtering ? 0 : 1, { duration: 200 });
@@ -105,16 +116,20 @@ export function GalleryHud({
 
   const full = width - space.s4 * 2;
   const narrow = Math.max(140, full - (60 + 60 * rightButtons));
+  const countText = selectedCount > 99 ? '99+' : String(selectedCount);
   const primaryStyle = useAnimatedStyle(() => {
     // Закреплённые боковые кнопки сужают главную, а при прокрутке она уезжает.
     const pinned = keepPrimary && revealActions;
+    const reserved = selecting && canSelect ? 1 : chrome.value;
     return {
       marginHorizontal: 'auto',
       opacity:
         primaryFade.value * (keepPrimary ? (pinned ? 1 - scrollFade.value : 1) : 1 - chrome.value),
       width: keepPrimary
-        ? interpolate(chrome.value, [0, 1], [full, narrow], Extrapolation.CLAMP)
-        : full,
+        ? interpolate(reserved, [0, 1], [full, narrow], Extrapolation.CLAMP)
+        : selecting && canSelect
+          ? narrow
+          : full,
       transform: pinned
         ? [{ translateY: scrollFade.value * 96 }]
         : keepPrimary
@@ -125,6 +140,10 @@ export function GalleryHud({
   const rightStyle = useAnimatedStyle(() => ({
     opacity: chrome.value,
     transform: [{ translateX: (1 - chrome.value) * 72 }],
+  }));
+  const toolsStyle = useAnimatedStyle(() => ({
+    opacity: selectionChrome.value,
+    transform: [{ translateX: (1 - selectionChrome.value) * 72 }],
   }));
 
   return (
@@ -178,37 +197,62 @@ export function GalleryHud({
         />
       ) : null}
       <View
-        pointerEvents={actionsOpen ? 'box-none' : 'none'}
+        pointerEvents={selecting || actionsOpen ? 'box-none' : 'none'}
         style={[styles.sideBar, { bottom: bottom - space.s1 }]}
       >
-        <FilterControl
-          chrome={chrome}
-          anim={filterAnim}
-          filtering={filtering}
-          full={full}
-          onToggle={onFilterToggle}
-          filters={filters}
-          labels={labels}
-          members={members}
-          dates={dates}
-          fields={filterFields}
-          onChange={onFiltersChange}
-        />
-        <Animated.View style={[rightStyle, styles.right]}>
-          {selecting ? selectionTools : null}
-          {canSelect ? (
-            <IconButton
-              icon={CheckCheck}
-              label={selecting ? t('action.done') : t('project.select')}
-              tone="surface"
-              size={52}
-              on={selecting}
-              onPress={onSelectingToggle}
-            />
+        <View pointerEvents={selecting || actionsOpen ? 'auto' : 'none'}>
+          <FilterControl
+            chrome={filterShown}
+            anim={filterAnim}
+            filtering={filtering}
+            full={full}
+            onToggle={onFilterToggle}
+            filters={filters}
+            labels={labels}
+            members={members}
+            dates={dates}
+            fields={filterFields}
+            onChange={onFiltersChange}
+          />
+        </View>
+        <View style={styles.right}>
+          {selecting && selectionTools ? (
+            <Animated.View
+              pointerEvents={selectionOpen ? 'auto' : 'none'}
+              style={[toolsStyle, styles.right]}
+            >
+              {selectionTools}
+            </Animated.View>
           ) : null}
-        </Animated.View>
+          {canSelect ? (
+            selecting ? (
+              <IconButton
+                icon={CheckCheck}
+                text={countText}
+                label={t('project.selected', { count: selectedCount })}
+                tone="surface"
+                size={52}
+                on
+                onPress={onSelectingToggle}
+              />
+            ) : (
+              <Animated.View pointerEvents={actionsOpen ? 'auto' : 'none'} style={rightStyle}>
+                <IconButton
+                  icon={CheckCheck}
+                  label={t('project.select')}
+                  tone="surface"
+                  size={52}
+                  on={false}
+                  onPress={onSelectingToggle}
+                />
+              </Animated.View>
+            )
+          ) : null}
+        </View>
       </View>
-      {selecting && actionsOpen && renderSelectionActions ? renderSelectionActions(actions) : null}
+      {selecting && selectionOpen && renderSelectionActions
+        ? renderSelectionActions(actions)
+        : null}
     </GalleryLayer>
   );
 }

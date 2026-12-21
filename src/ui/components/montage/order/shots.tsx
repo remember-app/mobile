@@ -23,7 +23,7 @@ export function ShotsPage({
   blankIndex: number | null;
   measureRef?: MutableRefObject<MeasureTile | null>;
   onOpen: (index: number, rect?: Rect) => void;
-  onSelect: (index: number) => void;
+  onSelect: (index: number, selected: boolean) => void;
   onRequire: (index: number) => void;
   onScroll?: (offset: number) => void;
   onLoadOlder?: () => void;
@@ -36,6 +36,7 @@ export function ShotsPage({
     <OrderPage width={width} height={height}>
       <PhotoGrid
         photos={photos}
+        selecting
         onOpen={onOpen}
         onSelect={onSelect}
         onRequire={onRequire}

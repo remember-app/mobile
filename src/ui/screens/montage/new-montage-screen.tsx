@@ -411,14 +411,15 @@ export default function NewMontageScreen() {
         : [...was.musicIds, mediaId],
     }));
 
-  const toggleShot = (itemId: string) =>
+  const setShot = (itemId: string, selected: boolean) =>
     change((was) => {
-      if (was.includeItemIds.includes(itemId)) {
+      if (!selected) {
         return {
           includeItemIds: was.includeItemIds.filter((entry) => entry !== itemId),
           requiredItemIds: was.requiredItemIds.filter((entry) => entry !== itemId),
         };
       }
+      if (was.includeItemIds.includes(itemId)) return was;
       return { includeItemIds: [...was.includeItemIds, itemId] };
     });
 
@@ -565,9 +566,9 @@ export default function NewMontageScreen() {
               blankIndex={galleryViewer.viewer?.index ?? null}
               measureRef={galleryViewer.measureTile}
               onOpen={galleryViewer.open}
-              onSelect={(index) => {
+              onSelect={(index, selected) => {
                 const itemId = shotIds[index];
-                if (itemId) toggleShot(itemId);
+                if (itemId) setShot(itemId, selected);
               }}
               onRequire={(index) => {
                 const itemId = shotIds[index];
@@ -699,7 +700,11 @@ export default function NewMontageScreen() {
         onLoadMore={() => void loadMoreGallery(projectId)}
         onIndex={galleryViewer.onIndex}
         selected={shotId === null ? undefined : included.has(shotId)}
-        onSelect={shotId === null ? undefined : () => toggleShot(shotId)}
+        onSelect={
+          shotId === null
+            ? undefined
+            : () => setShot(shotId, !draft.includeItemIds.includes(shotId))
+        }
         info={mediaInfo}
       />
     </View>

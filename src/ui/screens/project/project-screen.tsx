@@ -50,7 +50,6 @@ import { LoadError } from '@/ui/components/feedback/load-error';
 import { GallerySkeleton } from '@/ui/components/feedback/skeletons';
 import { filterItems, isFiltered, memoryDays } from '@/ui/components/gallery/gallery-filters';
 import { SelectionActions } from '@/ui/components/gallery/selection-actions';
-import { SelectionBar } from '@/ui/components/gallery/selection-bar';
 import { useGalleryFilters } from '@/ui/components/gallery/use-gallery-filters';
 import { GalleryScreen } from '@/ui/components/media/gallery-screen';
 import { useGalleryViewer } from '@/ui/components/media/gallery-viewer';
@@ -393,9 +392,6 @@ export default function ProjectScreen() {
     insets.top + space.s2 + 44 + (expandedHeader ? card + space.s2 * 2 + 2 : 0) + space.s2;
   const edge = insets.top + space.s2 + 44 + space.s2;
   const bottom = insets.bottom + 76;
-  const toggle = (id: string) => {
-    selection.toggle(id);
-  };
   const allSelected =
     complete && visibleItems.length > 0 && visibleItems.every((item) => selection.has(item.id));
 
@@ -546,15 +542,12 @@ export default function ProjectScreen() {
           onClose={() => setOpen(null)}
           onIndex={onViewerIndex}
           measureRef={measureTile}
-          onSelect={
-            selecting
-              ? (index) => {
-                  const photo = photos[index];
-                  if (!photo || photo.upload) return;
-                  toggle(photo.id);
-                }
-              : undefined
-          }
+          onSelect={(index, selected) => {
+            const photo = photos[index];
+            if (!photo || photo.upload) return;
+            if (selected) selection.select(photo.id);
+            else selection.deselect(photo.id);
+          }}
           onLoadMore={() => void loadMoreGallery(projectId)}
           padding={{ top: edge, bottom }}
           selection={selection}
@@ -656,24 +649,19 @@ export default function ProjectScreen() {
           }
           info={mediaInfo}
           header={(chrome) => (
-            <>
-              <BlurBar edge="top">
-                <ProjectHeader
-                  projectId={projectId}
-                  title={title}
-                  card={card}
-                  progress={chrome}
-                  notifications={notifications}
-                  onBack={() => goBack(router)}
-                  onMembers={() =>
-                    router.navigate({ pathname: '/project/[id]/info', params: { id: projectId } })
-                  }
-                />
-              </BlurBar>
-              {selecting ? (
-                <SelectionBar top={insets.top + 52} selectedCount={selection.ids.size} />
-              ) : null}
-            </>
+            <BlurBar edge="top">
+              <ProjectHeader
+                projectId={projectId}
+                title={title}
+                card={card}
+                progress={chrome}
+                notifications={notifications}
+                onBack={() => goBack(router)}
+                onMembers={() =>
+                  router.navigate({ pathname: '/project/[id]/info', params: { id: projectId } })
+                }
+              />
+            </BlurBar>
           )}
           loading={loading ? <GallerySkeleton top={top} bottom={bottom} /> : undefined}
           empty={

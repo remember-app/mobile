@@ -65,7 +65,7 @@ export default function DirectingJournalScreen() {
   );
 
   const viewerPhotos = useMemo(() => items.map((item) => viewerOf(item, media)), [items, media]);
-  const galleryScreen = useGalleryScreen(photos, viewerPhotos, selection);
+  const galleryScreen = useGalleryScreen();
 
   const bar = <BackBar title={t('montage.journal.directing')} />;
 

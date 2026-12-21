@@ -57,7 +57,6 @@ type Props = {
   selected?: boolean;
   required?: boolean;
   onRequire?: () => void;
-  emptyMark?: boolean;
   accent?: boolean;
   frameColor?: string;
   note?: string;
@@ -65,7 +64,7 @@ type Props = {
   authorAvatarUrl?: string | null;
   labelColors?: string[];
   onPress: () => void;
-  onSelect?: () => void;
+  onLongPress?: () => void;
 };
 
 export function PhotoTile({
@@ -76,7 +75,6 @@ export function PhotoTile({
   selected,
   required,
   onRequire,
-  emptyMark = true,
   accent,
   frameColor,
   note,
@@ -84,7 +82,7 @@ export function PhotoTile({
   authorAvatarUrl,
   labelColors,
   onPress,
-  onSelect,
+  onLongPress,
 }: Props) {
   const theme = useTheme();
   const { t } = useTranslation();
@@ -105,7 +103,13 @@ export function PhotoTile({
   }, [group, sourceKey]);
   const loaded = sourceKey !== '' && loadedKey === sourceKey;
   return (
-    <Pressable onPress={onPress} style={styles.tile}>
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityRole={selected === undefined ? undefined : 'checkbox'}
+      accessibilityState={selected === undefined ? undefined : { checked: chosen }}
+      style={styles.tile}
+    >
       {source ? (
         <Image
           source={source}
@@ -131,21 +135,16 @@ export function PhotoTile({
           </Text>
         </View>
       ) : null}
-      {loaded && selected !== undefined && (chosen || emptyMark) ? (
-        <Pressable
-          onPress={onSelect}
-          hitSlop={10}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: chosen }}
+      {loaded && chosen ? (
+        <View
+          pointerEvents="none"
           style={[
             styles.check,
-            chosen
-              ? { backgroundColor: theme.color.accent, borderColor: theme.color.accent }
-              : styles.checkOff,
+            { backgroundColor: theme.color.accent, borderColor: theme.color.accent },
           ]}
         >
-          {chosen ? <Check size={14} color={theme.color.onFill} strokeWidth={3} /> : null}
-        </Pressable>
+          <Check size={14} color={theme.color.onFill} strokeWidth={3} />
+        </View>
       ) : null}
       {loaded && chosen && onRequire ? (
         <Pressable
@@ -227,7 +226,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   shade: {
-    backgroundColor: 'rgba(0,0,0,0.38)',
+    backgroundColor: 'rgba(0,0,0,0.26)',
   },
   placeholder: {
     alignItems: 'center',
@@ -272,9 +271,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  checkOff: {
-    borderColor: 'rgba(255,255,255,0.8)',
   },
   star: {
     position: 'absolute',

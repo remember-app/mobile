@@ -67,7 +67,7 @@ export default function LabelScreen() {
     () => filtered.map((item) => viewerOf(item, media)),
     [filtered, media],
   );
-  const galleryScreen = useGalleryScreen(photos, viewerPhotos, selection);
+  const galleryScreen = useGalleryScreen();
   const labelShown = filters.labelIds.includes(labelKey);
 
   if (!label) {

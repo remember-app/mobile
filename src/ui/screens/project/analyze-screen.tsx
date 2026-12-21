@@ -83,7 +83,7 @@ export default function AnalyzeScreen() {
     [items, media, selection],
   );
   const viewerPhotos = useMemo(() => items.map((item) => viewerOf(item, media)), [items, media]);
-  const galleryScreen = useGalleryScreen(photos, viewerPhotos, selection);
+  const galleryScreen = useGalleryScreen();
 
   useEffect(() => {
     if (selection.ids.size === 0) {
@@ -108,10 +108,11 @@ export default function AnalyzeScreen() {
     };
   }, [projectId, selection]);
 
-  const toggle = (index: number) => {
+  const selectPhoto = (index: number, selected: boolean) => {
     const photo = photos[index];
     if (!photo) return;
-    selection.toggle(photo.id);
+    if (selected) selection.select(photo.id);
+    else selection.deselect(photo.id);
   };
 
   const ids = () => selection.list as ProjectItemId[];
@@ -167,7 +168,7 @@ export default function AnalyzeScreen() {
       onClose={galleryScreen.onClose}
       onIndex={galleryScreen.onIndex}
       measureRef={galleryScreen.measureTile}
-      onSelect={toggle}
+      onSelect={selectPhoto}
       selection={selection}
       info={mediaInfo}
       padding={{ top: insets.top + 60, bottom: insets.bottom + 76 }}
