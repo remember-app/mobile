@@ -1,6 +1,6 @@
 import type { Language } from './user';
 
-export type MontageStage = 'analysis' | 'material' | 'storyboard' | 'music';
+export type MontageStage = 'analysis' | 'material' | 'storyboard' | 'music' | 'render';
 
 export type MontageStatus = 'queued' | 'processing' | 'done' | 'failed';
 

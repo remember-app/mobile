@@ -349,6 +349,7 @@ export const ru: typeof en = {
       material: 'Выбираем материал для ролика',
       storyboard: 'Планируем раскадровку',
       music: 'Накладываем музыку',
+      render: 'Рендерим ролик',
       analyzed: 'Разобрано {{done}} из {{total}}',
       inProgress: 'Идёт',
       done: 'Готово',
@@ -366,6 +367,7 @@ export const ru: typeof en = {
       material: 'Выбираем материал для ролика',
       storyboard: 'Планируем раскадровку',
       music: 'Накладываем музыку',
+      render: 'Рендерим ролик',
     },
     movie: {
       title: 'Ролик',

@@ -348,6 +348,7 @@ export const en = {
       material: 'Choosing material for the video',
       storyboard: 'Planning the storyboard',
       music: 'Adding music',
+      render: 'Rendering the video',
       analyzed: 'Analysed {{done}} of {{total}}',
       inProgress: 'In progress',
       done: 'Done',
@@ -365,6 +366,7 @@ export const en = {
       material: 'Choosing material for the video',
       storyboard: 'Planning the storyboard',
       music: 'Adding music',
+      render: 'Rendering the video',
     },
     movie: {
       title: 'Video',

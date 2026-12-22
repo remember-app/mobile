@@ -3,7 +3,7 @@ import type { Language } from '@/types/language';
 
 import type { Item } from './media';
 
-export const MONTAGE_STAGES = ['analysis', 'material', 'storyboard', 'music'] as const;
+export const MONTAGE_STAGES = ['analysis', 'material', 'storyboard', 'music', 'render'] as const;
 
 export type MontageStage = (typeof MONTAGE_STAGES)[number];
 
@@ -122,7 +122,7 @@ export function montageStage(montage: Montage): MontageStage {
   if (!montage.manifest.brief) return 'material';
   if (!montage.manifest.editingParams) return 'storyboard';
   if (!montage.manifest.musicParams) return 'music';
-  return 'music';
+  return 'render';
 }
 
 export function montageRunning(montage: Montage | undefined | null): boolean {
