@@ -90,7 +90,7 @@ export default function JournalScreen() {
         const state = stateOf(stage);
         const clickable =
           (stage === 'analysis' && items.length > 0) ||
-          (stage === 'directing' && Boolean(directing?.text));
+          (stage === 'material' && Boolean(directing?.text));
         return (
           <Card
             key={stage}

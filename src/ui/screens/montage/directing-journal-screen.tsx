@@ -67,10 +67,10 @@ export default function DirectingJournalScreen() {
   const viewerPhotos = useMemo(() => items.map((item) => viewerOf(item, media)), [items, media]);
   const galleryScreen = useGalleryScreen();
 
-  const bar = <BackBar title={t('montage.journal.directing')} />;
+  const bar = <BackBar title={t('montage.journal.material')} />;
 
   if (items.length === 0) {
-    return <Missing title={t('montage.journal.directing')} message={t('montage.order.noItems')} />;
+    return <Missing title={t('montage.journal.material')} message={t('montage.order.noItems')} />;
   }
 
   return (
@@ -104,7 +104,7 @@ export default function DirectingJournalScreen() {
         }}
         padding={{ top: insets.top + 60, bottom: insets.bottom + 76 }}
         empty={
-          <Missing title={t('montage.journal.directing')} message={t('montage.order.noItems')} />
+          <Missing title={t('montage.journal.material')} message={t('montage.order.noItems')} />
         }
         header={
           <BlurBar edge="top" style={styles.head}>

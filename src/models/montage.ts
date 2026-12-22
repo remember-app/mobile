@@ -3,7 +3,7 @@ import type { Language } from '@/types/language';
 
 import type { Item } from './media';
 
-export const MONTAGE_STAGES = ['analysis', 'preparation', 'directing', 'editing'] as const;
+export const MONTAGE_STAGES = ['analysis', 'material', 'storyboard', 'music'] as const;
 
 export type MontageStage = (typeof MONTAGE_STAGES)[number];
 
@@ -36,7 +36,9 @@ export type MontageOrder = Omit<MontageSettings, 'preferences'> & {
 export type MontageManifest = {
   preparationConfig: MontageOrder | null;
   directingInput: { mergedMontageData: Record<string, unknown> } | null;
+  brief?: { story: string; moments: unknown[] } | null;
   editingParams: { commands: unknown[] } | null;
+  musicParams?: { cues: unknown[] } | null;
 };
 
 export type MontageJournalDirecting = {
@@ -44,8 +46,14 @@ export type MontageJournalDirecting = {
   usedItemIds: string[];
 };
 
+export type MontageJournalMusic = {
+  text: string;
+  usedSongIds: MediaId[];
+};
+
 export type MontageJournal = {
   directing: MontageJournalDirecting | null;
+  music?: MontageJournalMusic | null;
 };
 
 export type MontageCharge = {
@@ -111,9 +119,10 @@ export type MontageTemplate = {
 
 export function montageStage(montage: Montage): MontageStage {
   if (montage.status === 'queued') return 'analysis';
-  if (!montage.manifest.directingInput) return 'preparation';
-  if (!montage.manifest.editingParams) return 'directing';
-  return 'editing';
+  if (!montage.manifest.brief) return 'material';
+  if (!montage.manifest.editingParams) return 'storyboard';
+  if (!montage.manifest.musicParams) return 'music';
+  return 'music';
 }
 
 export function montageRunning(montage: Montage | undefined | null): boolean {
