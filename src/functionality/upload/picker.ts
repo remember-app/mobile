@@ -6,6 +6,7 @@ import {
   assetIsFavorite,
   type DeviceAsset,
   type DeviceAssetKind,
+  type DeviceDates,
   listDeviceAssets,
   mediaPermission,
   resolveDeviceAsset,
@@ -13,7 +14,7 @@ import {
 import type { ProjectId } from '@/types/id';
 
 export type { DeviceAsset, DeviceAssetKind } from '@/integrations/media-library';
-export { resolveDeviceAsset } from '@/integrations/media-library';
+export { previewSourceOf, resolveDeviceAsset } from '@/integrations/media-library';
 
 import { enqueueUploads } from './queue';
 
@@ -21,22 +22,25 @@ export async function deviceMediaAllowed(): Promise<boolean> {
   return mediaPermission();
 }
 
-export type DeviceCollection = 'all' | 'favorites' | 'photos' | 'videos';
+export type DeviceCollection = 'all' | 'favorites';
+
+const DEVICE_TYPES: DeviceAssetKind[] = ['photo', 'video'];
 
 export async function loadDeviceAssets(
   after?: string,
   first?: number,
   collection: DeviceCollection = 'all',
+  dates?: DeviceDates,
 ): Promise<{ assets: DeviceAsset[]; next: string | null }> {
   if (!(await mediaPermission())) return { assets: [], next: null };
-  const types: DeviceAssetKind[] =
-    collection === 'photos' ? ['photo'] : collection === 'videos' ? ['video'] : ['photo', 'video'];
-  if (collection !== 'favorites') return listDeviceAssets(after, first, types);
+  if (collection !== 'favorites') return listDeviceAssets(after, first, DEVICE_TYPES, dates);
   let cursor = after;
   const found: DeviceAsset[] = [];
   for (let page = 0; page < 5; page += 1) {
-    const result = await listDeviceAssets(cursor, first, types);
-    const favorites = await Promise.all(result.assets.map((asset) => assetIsFavorite(asset.id)));
+    const result = await listDeviceAssets(cursor, first, DEVICE_TYPES, dates);
+    const favorites = await Promise.all(
+      result.assets.map(async (asset) => asset.favorite ?? (await assetIsFavorite(asset.id))),
+    );
     found.push(...result.assets.filter((_, at) => favorites[at]));
     cursor = result.next ?? undefined;
     if (found.length > 0 || !cursor) break;

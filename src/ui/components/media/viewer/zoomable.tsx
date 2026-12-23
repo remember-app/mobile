@@ -4,8 +4,9 @@ import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { type SharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-
+import { CircularProgress } from '@/ui/kit/display/circular-progress';
 import { Image } from '@/ui/kit/primitives/image';
+import { useTheme } from '@/ui/theme';
 
 import { boxFor, clamp } from './geometry';
 import { verticalGestures } from './gestures';
@@ -29,6 +30,8 @@ type Props = {
   onDismiss: () => void;
   reveal: SharedValue<number>;
   onTap: () => void;
+  /** Кадр из фототеки, оригинал которого лежит в iCloud: покажем прогресс скачивания. */
+  cloud?: boolean;
 };
 
 export function Zoomable({
@@ -48,8 +51,11 @@ export function Zoomable({
   onDismiss,
   reveal,
   onTap,
+  cloud,
 }: Props) {
+  const { color } = useTheme();
   const [hdReady, setHdReady] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
   const { zoomed, change, scale, x, y, pinch, move } = useZoom({
     width,
     height,
@@ -112,6 +118,7 @@ export function Zoomable({
   const box = boxFor(media, width, height);
 
   useEffect(() => setHdReady(false), [hd]);
+  useEffect(() => setProgress(null), [source]);
 
   return (
     <GestureDetector gesture={gesture}>
@@ -125,7 +132,29 @@ export function Zoomable({
               contentFit="contain"
               transition={100}
               cachePolicy="memory-disk"
+              onProgress={
+                cloud
+                  ? (event) => {
+                      // Фототека отдаёт готовый progress 0…1; у сетевых картинок есть байты.
+                      const share = (event as typeof event & { progress?: number }).progress;
+                      if (typeof share === 'number') setProgress(share);
+                      else if (event.total > 0) setProgress(event.loaded / event.total);
+                    }
+                  : undefined
+              }
+              onError={cloud ? () => setProgress(null) : undefined}
             />
+            {cloud && progress !== null && progress < 1 ? (
+              <View pointerEvents="none" style={styles.progress}>
+                <CircularProgress
+                  value={progress}
+                  size={44}
+                  stroke={4}
+                  color={color.paper}
+                  track="rgba(255,255,255,0.28)"
+                />
+              </View>
+            ) : null}
             {hd ? (
               <Image
                 source={hd}
@@ -148,4 +177,13 @@ export function Zoomable({
 
 const styles = StyleSheet.create({
   hidden: { opacity: 0 },
+  progress: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

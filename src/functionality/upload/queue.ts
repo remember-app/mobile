@@ -46,10 +46,9 @@ export type DuplicateSkip = {
 export const SUSPECTED = 'suspected';
 
 const DUPLICATE_POLL_MS = 3000;
-const DUPLICATE_WAIT_MS = 120_000;
+const FINISH_LINGER_MS = 800;
 const RECENT_LIMIT = 100;
-type RecentUpload = DuplicateSkip & { deadline: number };
-let recent: RecentUpload[] = [];
+let recent: DuplicateSkip[] = [];
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let polling = false;
 
@@ -114,14 +113,20 @@ export type UploadsState = {
 
 let state: UploadsState = { items: [], sending: false, duplicates: [] };
 const listeners = new Set<() => void>();
+/** Подписка одних плиток: сюда же идёт ход частей и скачивания из облака. */
+const stageListeners = new Set<() => void>();
+const downloads = new Map<string, number>();
 const completed = new Set<
   (upload: UploadComplete, projectId: ProjectId | null, localId: string) => void | Promise<void>
 >();
 const localPreviews = new Map<string, string>();
 const localPlaybacks = new Map<string, string>();
+/** Ключ плитки загрузки для её кадра: одна и та же плитка не пересоздаётся после загрузки. */
+const localKeys = new Map<string, string>();
 
 export const localPreviewOf = (itemId: string): string | undefined => localPreviews.get(itemId);
 export const localPlaybackOf = (itemId: string): string | undefined => localPlaybacks.get(itemId);
+export const localKeyOf = (itemId: string): string | undefined => localKeys.get(itemId);
 
 export const uploadsState = (): UploadsState => state;
 
@@ -131,6 +136,15 @@ export const subscribeUploads = (listener: () => void): (() => void) => {
     listeners.delete(listener);
   };
 };
+
+export const subscribeUploadStage = (listener: () => void): (() => void) => {
+  stageListeners.add(listener);
+  return () => {
+    stageListeners.delete(listener);
+  };
+};
+
+export const uploadDownloadProgress = (localId: string): number => downloads.get(localId) ?? 0;
 
 export function onUploaded(
   listener: (
@@ -145,9 +159,10 @@ export function onUploaded(
   };
 }
 
-function emit(next: UploadsState): void {
+function emit(next: UploadsState, progressOnly = false): void {
   state = next;
-  for (const listener of listeners) listener();
+  if (!progressOnly) for (const listener of listeners) listener();
+  for (const listener of stageListeners) listener();
 }
 
 function update(localId: string, patch: Partial<QueuedUpload>): void {
@@ -160,6 +175,8 @@ function update(localId: string, patch: Partial<QueuedUpload>): void {
 export function clearUploads(): void {
   localPreviews.clear();
   localPlaybacks.clear();
+  localKeys.clear();
+  downloads.clear();
   sessions.clear();
   recent = [];
   if (pollTimer !== null) clearTimeout(pollTimer);
@@ -235,6 +252,16 @@ export function reserveUploads(projectId: ProjectId, files: ReservedUpload[]): Q
   return added;
 }
 
+/** Ход скачивания оригинала из iCloud для готовящейся плитки. */
+export function noteDownloadProgress(localId: string, progress: number): void {
+  const item = state.items.find((candidate) => candidate.localId === localId);
+  if (item?.status !== 'checking') return;
+  const value = Math.round(Math.min(1, Math.max(0, progress)) * 100) / 100;
+  if ((downloads.get(localId) ?? 0) === value) return;
+  downloads.set(localId, value);
+  for (const listener of stageListeners) listener();
+}
+
 export type FilledUpload = {
   uri: string;
   previewUri?: string | null;
@@ -249,6 +276,7 @@ export type FilledUpload = {
 export function fillUpload(localId: string, file: FilledUpload): boolean {
   const item = state.items.find((candidate) => candidate.localId === localId);
   if (item?.status !== 'checking') return false;
+  downloads.delete(localId);
   update(localId, {
     uri: file.uri,
     fileName: file.fileName,
@@ -287,14 +315,24 @@ async function pollDuplicates(): Promise<void> {
       for (const entry of snapshot) {
         if (entry.projectId !== projectId) continue;
         const upload = byId.get(entry.uploadId);
-        if (!upload) continue;
+        if (!upload) {
+          resolved.add(entry.uploadId);
+          continue;
+        }
         if (upload.status === 'duplicate') {
           found.push(entry);
           resolved.add(entry.uploadId);
         } else if (upload.status === 'failed') {
           resolved.add(entry.uploadId);
+        } else if (
+          upload.derive === 'done' ||
+          upload.derive === 'failed' ||
+          upload.derive === null
+        ) {
+          // Штатная обработка закончилась, дублем файл не назвали.
+          resolved.add(entry.uploadId);
         }
-        // Обработка идёт уже после завершения загрузки: ждём, пока она назовёт дубль.
+        // Пока обработка в очереди или идёт, ждём — она ещё может назвать файл дублем.
       }
     }
   } catch {
@@ -302,9 +340,8 @@ async function pollDuplicates(): Promise<void> {
   } finally {
     polling = false;
   }
-  if (resolved.size > 0 || recent.some((entry) => entry.deadline <= Date.now())) {
-    const now = Date.now();
-    recent = recent.filter((entry) => entry.deadline > now && !resolved.has(entry.uploadId));
+  if (resolved.size > 0) {
+    recent = recent.filter((entry) => !resolved.has(entry.uploadId));
   }
   if (found.length > 0) {
     const known = new Set(state.duplicates.map((entry) => entry.uploadId));
@@ -326,8 +363,11 @@ export async function acceptDuplicate(uploadId: UploadId): Promise<ProjectItemId
       if (preview) localPreviews.set(itemId, preview);
       const playback = localPlaybacks.get(skip.itemId);
       if (playback) localPlaybacks.set(itemId, playback);
+      const key = localKeys.get(skip.itemId);
+      if (key) localKeys.set(itemId, key);
       localPreviews.delete(skip.itemId);
       localPlaybacks.delete(skip.itemId);
+      localKeys.delete(skip.itemId);
     }
     emit({
       ...state,
@@ -343,6 +383,7 @@ export async function acceptDuplicate(uploadId: UploadId): Promise<ProjectItemId
 export function markSuspected(localId: string, file: FilledUpload): boolean {
   const item = state.items.find((candidate) => candidate.localId === localId);
   if (item?.status !== 'checking') return false;
+  downloads.delete(localId);
   update(localId, { ...file, status: 'suspected' });
   return true;
 }
@@ -372,6 +413,7 @@ export function retryUpload(localId: string): void {
   if (token && item?.uploadId) {
     void cancelUpload(token, item.projectId, item.uploadId, true).catch(() => undefined);
   }
+  downloads.delete(localId);
   update(localId, {
     status: 'waiting',
     error: null,
@@ -394,10 +436,12 @@ export function removeUploads(localIds: Iterable<string>): void {
   if (targets.length === 0) return;
   const removed = new Map<ProjectId, number>();
   for (const item of targets) {
+    downloads.delete(item.localId);
     if (item.status === 'sending') cancelled.add(item.localId);
     if (item.itemId) {
       localPreviews.delete(item.itemId);
       localPlaybacks.delete(item.itemId);
+      localKeys.delete(item.itemId);
     }
     if (item.projectId !== null) {
       removed.set(item.projectId, (removed.get(item.projectId) ?? 0) + 1);
@@ -426,10 +470,12 @@ export async function removeProjectUploads(projectId: ProjectId): Promise<void> 
   const token = currentToken();
   const targets = state.items.filter((item) => item.projectId === projectId);
   for (const item of targets) {
+    downloads.delete(item.localId);
     if (item.status === 'sending') cancelled.add(item.localId);
     if (item.itemId) {
       localPreviews.delete(item.itemId);
       localPlaybacks.delete(item.itemId);
+      localKeys.delete(item.itemId);
     }
   }
   sessions.delete(projectId);
@@ -446,11 +492,6 @@ export async function removeProjectUploads(projectId: ProjectId): Promise<void> 
         : Promise.resolve(),
     ),
   );
-}
-
-export function progressOf(item: QueuedUpload): { done: number; total: number } {
-  const total = item.partBytes === null ? 0 : Math.ceil(item.sizeBytes / item.partBytes);
-  return { done: Object.keys(item.parts).length, total };
 }
 
 export async function pump(): Promise<void> {
@@ -519,14 +560,17 @@ async function planFor(item: QueuedUpload, token: string): Promise<UploadPlan> {
 
 /** Части одного файла записываются из нескольких работников — сводим их к последнему состоянию. */
 function addPart(localId: string, number: number, etag: string): void {
-  emit({
-    ...state,
-    items: state.items.map((item) =>
-      item.localId === localId
-        ? { ...item, parts: { ...item.parts, [number]: etag }, error: null }
-        : item,
-    ),
-  });
+  emit(
+    {
+      ...state,
+      items: state.items.map((item) =>
+        item.localId === localId
+          ? { ...item, parts: { ...item.parts, [number]: etag }, error: null }
+          : item,
+      ),
+    },
+    true,
+  );
 }
 
 type Sent = { item: QueuedUpload; done: UploadComplete };
@@ -592,12 +636,14 @@ async function finish(item: QueuedUpload, done: UploadComplete): Promise<void> {
     const session = sessions.get(item.projectId);
     if (session) session.done += 1;
   }
+  downloads.delete(item.localId);
   update(item.localId, { itemId: done.itemId });
   if (done.itemId !== null) {
     if (item.posterUri) localPreviews.set(done.itemId, item.posterUri);
     if (item.kind === 'video') {
       localPlaybacks.set(done.itemId, item.uri);
     }
+    localKeys.set(done.itemId, item.localId);
   }
   // Сервер ещё считает отпечаток: спросим чуть позже, не признал ли он файл дублем.
   if (item.projectId !== null && item.uploadId !== null) {
@@ -608,7 +654,6 @@ async function finish(item: QueuedUpload, done: UploadComplete): Promise<void> {
       kind: item.kind,
       itemId: done.itemId,
       at: Date.now(),
-      deadline: Date.now() + DUPLICATE_WAIT_MS,
     });
     if (recent.length > RECENT_LIMIT) recent = recent.slice(-RECENT_LIMIT);
     scheduleDuplicatePoll();
@@ -616,14 +661,19 @@ async function finish(item: QueuedUpload, done: UploadComplete): Promise<void> {
   await Promise.allSettled(
     [...completed].map((listener) => listener(done, item.projectId, item.localId)),
   );
-  const remaining = state.items.filter((candidate) => candidate.localId !== item.localId);
-  if (
-    item.projectId !== null &&
-    !remaining.some((candidate) => candidate.projectId === item.projectId)
-  ) {
-    sessions.delete(item.projectId);
-  }
-  emit({ ...state, items: remaining });
+  // Кольцо прогресса должно дойти до конца и постоять полсекунды, прежде чем плитка
+  // загрузки уступит место кадру.
+  setTimeout(() => {
+    const remaining = state.items.filter((candidate) => candidate.localId !== item.localId);
+    if (remaining.length === state.items.length) return;
+    if (
+      item.projectId !== null &&
+      !remaining.some((candidate) => candidate.projectId === item.projectId)
+    ) {
+      sessions.delete(item.projectId);
+    }
+    emit({ ...state, items: remaining });
+  }, FINISH_LINGER_MS);
 }
 
 onSignOut(clearUploads);

@@ -600,6 +600,7 @@ export function PhotoViewer({
                       source={photo.source}
                       hd={at === hdIndex ? (photo.original ?? details[photo.id] ?? null) : null}
                       group={photo.projectId}
+                      cloud={photo.cloud}
                       media={mediaSize(photo)}
                       width={width}
                       height={height}

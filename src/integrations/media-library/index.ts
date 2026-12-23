@@ -1,3 +1,4 @@
+import { requireNativeModule } from 'expo';
 import { File } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library/legacy';
 
@@ -12,7 +13,11 @@ export type DeviceAsset = {
   height: number;
   duration: number;
   createdAt: string;
+  /** Лайк из списка; null — система его в списке не отдала. */
+  favorite: boolean | null;
 };
+
+export type DeviceDates = { after: number; before: number };
 
 export type LocalMedia = {
   uri: string;
@@ -34,14 +39,17 @@ export async function listDeviceAssets(
   after?: string,
   first = 60,
   mediaTypes: DeviceAssetKind[] = ['photo', 'video'],
+  dates?: DeviceDates,
 ): Promise<{ assets: DeviceAsset[]; next: string | null }> {
   const page = await MediaLibrary.getAssetsAsync({
     mediaType: mediaTypes,
     sortBy: [['creationTime', false]],
     first,
     ...(after === undefined ? {} : { after }),
+    ...(dates === undefined ? {} : { createdAfter: dates.after, createdBefore: dates.before }),
   });
-  const assets = page.assets.flatMap((asset): DeviceAsset[] => {
+  const assets = page.assets.flatMap((raw): DeviceAsset[] => {
+    const asset = raw as typeof raw & { isFavorite?: boolean; isLocallyAvailable?: boolean };
     const kind =
       asset.mediaType === 'video' ? 'video' : asset.mediaType === 'photo' ? 'photo' : null;
     if (!kind) return [];
@@ -55,6 +63,7 @@ export async function listDeviceAssets(
         height: asset.height,
         duration: asset.duration,
         createdAt: new Date(asset.creationTime).toISOString(),
+        favorite: typeof asset.isFavorite === 'boolean' ? asset.isFavorite : null,
       },
     ];
   });
@@ -64,6 +73,11 @@ export async function listDeviceAssets(
 export async function assetIsFavorite(id: string): Promise<boolean> {
   const info = await MediaLibrary.getAssetInfoAsync(id, { shouldDownloadFromNetwork: false });
   return info.isFavorite ?? false;
+}
+
+/** Адрес для плитки сетки: сетка просит только локальную миниатюру, без похода в iCloud. */
+export function previewSourceOf(asset: DeviceAsset): string {
+  return asset.uri.startsWith('ph://') ? `${asset.uri}?local=1` : asset.uri;
 }
 
 const EXIF_DATE = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/;
@@ -99,19 +113,65 @@ function exifCaptured(exif: unknown): Date | null {
   return null;
 }
 
-export async function resolveDeviceAsset(id: string): Promise<LocalMedia> {
-  const info = await MediaLibrary.getAssetInfoAsync(id, { shouldDownloadFromNetwork: true });
-  if (!info.localUri) throw new Error(`asset ${id} has no local file`);
-  const kind = info.mediaType === 'video' ? 'video' : info.mediaType === 'photo' ? 'photo' : null;
-  if (!kind) throw new Error(`asset ${id} is not a photo or a video`);
-  const captured = kind === 'photo' ? exifCaptured(info.exif) : null;
-  return {
-    uri: info.localUri,
-    previewUri: info.uri,
-    fileName: info.filename,
-    kind,
-    sizeBytes: new File(info.localUri).size,
-    capturedAt: (captured ?? new Date(info.creationTime)).toISOString(),
-    durationSeconds: kind === 'video' ? info.duration : null,
+type ProgressListener = (progress: number) => void;
+const progressListeners = new Map<string, Set<ProgressListener>>();
+let progressSubscribed = false;
+
+function subscribeProgress(): void {
+  if (progressSubscribed) return;
+  progressSubscribed = true;
+  try {
+    const native = requireNativeModule('ExpoMediaLibrary') as {
+      addListener?: (
+        name: string,
+        listener: (event: { id: string; progress: number }) => void,
+      ) => unknown;
+    };
+    native.addListener?.('assetProgress', (event) => {
+      for (const listener of progressListeners.get(event.id) ?? []) listener(event.progress);
+    });
+  } catch (error) {
+    console.warn('photo-library download progress is unavailable:', error);
+  }
+}
+
+function trackProgress(id: string, listener: ProgressListener): () => void {
+  subscribeProgress();
+  let listeners = progressListeners.get(id);
+  if (!listeners) {
+    listeners = new Set();
+    progressListeners.set(id, listeners);
+  }
+  listeners.add(listener);
+  return () => {
+    const current = progressListeners.get(id);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) progressListeners.delete(id);
   };
+}
+
+export async function resolveDeviceAsset(
+  id: string,
+  onProgress?: (progress: number) => void,
+): Promise<LocalMedia> {
+  const stop = onProgress ? trackProgress(id, onProgress) : undefined;
+  try {
+    const info = await MediaLibrary.getAssetInfoAsync(id, { shouldDownloadFromNetwork: true });
+    if (!info.localUri) throw new Error(`asset ${id} has no local file`);
+    const kind = info.mediaType === 'video' ? 'video' : info.mediaType === 'photo' ? 'photo' : null;
+    if (!kind) throw new Error(`asset ${id} is not a photo or a video`);
+    const captured = kind === 'photo' ? exifCaptured(info.exif) : null;
+    return {
+      uri: info.localUri,
+      previewUri: info.uri,
+      fileName: info.filename,
+      kind,
+      sizeBytes: new File(info.localUri).size,
+      capturedAt: (captured ?? new Date(info.creationTime)).toISOString(),
+      durationSeconds: kind === 'video' ? info.duration : null,
+    };
+  } finally {
+    stop?.();
+  }
 }

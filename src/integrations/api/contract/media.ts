@@ -1,4 +1,5 @@
 import type { CursorPageResponse } from './common';
+import type { DeriveStatus } from './upload';
 import type { PublicUserResponse } from './user';
 
 export type MediaKind = 'photo' | 'video' | 'audio';
@@ -86,9 +87,14 @@ export type ItemResponse = {
     small: string | null;
     middle: string | null;
   };
+  derive: DeriveStatus | null;
 };
 
 export type GalleryPageResponse = CursorPageResponse<ItemResponse>;
+
+export type ItemViewsResponse = {
+  items: ItemResponse[];
+};
 
 export type ItemLinkVariant = 'large' | 'detail' | 'playback' | 'original';
 

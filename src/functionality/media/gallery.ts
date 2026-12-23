@@ -2,6 +2,8 @@ import { onSignOut, requireToken } from '@/functionality/auth/session';
 import { onProjectDeleted } from '@/functionality/project/projects';
 import {
   itemLinks as apiItemLinks,
+  itemViews as apiItemViews,
+  retryDerive as apiRetryDerive,
   updateMedia as apiUpdateMedia,
   deleteMedia,
   getItem,
@@ -247,6 +249,43 @@ export async function downloadItems(
     itemIds.map((itemId) => ({ itemId, variant: 'original' as const })),
   );
   return links.map((link) => ({ itemId: link.itemId, url: link.url }));
+}
+
+/** Обновляет несколько кадров одним запросом: опрос обработки не шлёт запрос на каждый кадр. */
+export async function refreshItems(
+  projectId: ProjectId,
+  itemIds: ProjectItemId[],
+): Promise<Item[]> {
+  if (itemIds.length === 0) return [];
+  const fresh = await apiItemViews(requireToken(), projectId, itemIds);
+  const current = galleryState(projectId);
+  if (current.items.length === 0 || fresh.length === 0) return fresh;
+  const byId = new Map(fresh.map((item) => [item.id, item]));
+  const changed = fresh.some((next) => {
+    const prev = current.items.find((item) => item.id === next.id);
+    return (
+      !prev ||
+      prev.derive !== next.derive ||
+      prev.links.small !== next.links.small ||
+      prev.links.middle !== next.links.middle ||
+      prev.variants.compressed !== next.variants.compressed ||
+      prev.variants.previews.large !== next.variants.previews.large
+    );
+  });
+  if (changed) {
+    emit(projectId, {
+      ...current,
+      items: current.items.map((item) => byId.get(item.id) ?? item),
+    });
+  }
+  return fresh;
+}
+
+export async function retryDerive(projectId: ProjectId, itemId: ProjectItemId): Promise<void> {
+  const derive = await apiRetryDerive(requireToken(), projectId, itemId);
+  const item = itemById(projectId, itemId);
+  if (item && item.derive !== derive) mergeItem(projectId, { ...item, derive });
+  await refreshItem(projectId, itemId).catch(() => undefined);
 }
 
 export async function removeItem(projectId: ProjectId, itemId: ProjectItemId): Promise<void> {

@@ -1,5 +1,6 @@
 import type { LabelId, MediaId, ProjectId, ProjectItemId } from '@/types/id';
 
+import type { DeriveStatus } from './upload';
 import type { PublicUser } from './user';
 
 export type MediaKind = 'photo' | 'video' | 'audio';
@@ -90,6 +91,7 @@ export type Item = {
   labelIds: LabelId[];
   analysis: Analysis | null;
   createdAt: Date;
+  derive: DeriveStatus | null;
 };
 
 export function itemThumb(item: Item): string | null {

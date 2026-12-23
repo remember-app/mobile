@@ -4,10 +4,20 @@ import { fileURLToPath } from 'node:url';
 
 // Нативные правки, которые живут в node_modules и должны применяться после установки зависимостей:
 // 1. expo-image показывает быстрый предпросмотр фототеки, не дожидаясь качественного кадра;
-// 2. expo-media-library не декодирует всё изображение только ради тегов EXIF.
+// 2. expo-image не ходит в iCloud за кадром, если в адресе стоит `?local`;
+// 3. expo-image сообщает об отсутствии локального кадра ошибкой, а не пустым результатом;
+// 4. expo-media-library не декодирует всё изображение только ради тегов EXIF;
+// 5. expo-media-library отдаёт в списке лайк;
+// 6. expo-media-library сообщает в JS о ходе скачивания оригинала из iCloud.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PREVIEW = '// remember: show the fast photo-library preview while the final image loads';
+const LOCAL = '// remember: keep the grid preview local unless the source asks for the network';
+const MISSING = '// remember: report a missing local preview as an error instead of an empty result';
 const EXIF = '// remember: do not decode the whole image just to read its EXIF tags';
+const ASSET = '// remember: list assets carry their favorite flag';
+const PROGRESS_EVENTS = '// remember: declare the asset progress event';
+const PROGRESS_IMAGE = '// remember: report iCloud photo download progress';
+const PROGRESS_VIDEO = '// remember: report iCloud video download progress';
 
 const targets = [
   {
@@ -15,6 +25,30 @@ const targets = [
     mark: PREVIEW,
     from: 'options.deliveryMode = .highQualityFormat',
     to: 'options.deliveryMode = .opportunistic',
+  },
+  {
+    file: resolve(root, 'node_modules/expo-image/ios/Loaders/PhotoLibraryAssetLoader.swift'),
+    mark: LOCAL,
+    from: '  options.isNetworkAccessAllowed = true',
+    to:
+      '  let localOnly = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains {\n' +
+      '    $0.name == "local"\n' +
+      '  } ?? false\n' +
+      '  options.isNetworkAccessAllowed = !localOnly',
+  },
+  {
+    file: resolve(root, 'node_modules/expo-image/ios/Loaders/PhotoLibraryAssetLoader.swift'),
+    mark: MISSING,
+    from: '      let isDegraded: Bool = info?[PHImageResultIsDegradedKey] as? Bool ?? false\n\n      completedBlock?(image, nil, nil, !isDegraded)',
+    to:
+      '      let isDegraded: Bool = info?[PHImageResultIsDegradedKey] as? Bool ?? false\n' +
+      '      if image == nil {\n' +
+      '        let inCloud: Bool = info?[PHImageResultIsInCloudKey] as? Bool ?? false\n' +
+      '        let reason = inCloud ? "The photo is in iCloud" : "No image for the asset"\n' +
+      '        completedBlock?(nil, nil, makeNSError(description: reason), true)\n' +
+      '        return\n' +
+      '      }\n\n' +
+      '      completedBlock?(image, nil, nil, !isDegraded)',
   },
   {
     file: resolve(root, 'node_modules/expo-image/ios/ImageView.swift'),
@@ -27,6 +61,46 @@ const targets = [
     mark: EXIF,
     from: '      if let url = contentInput?.fullSizeImageURL, let ciImage = CIImage(contentsOf: url) {\n        result["exif"] = ciImage.properties\n      }\n\n',
     to: '',
+  },
+  {
+    file: resolve(root, 'node_modules/expo-media-library/ios/MediaLibraryUtilities.swift'),
+    mark: ASSET,
+    from: '  assetDict["location"] = exportLocation(location: asset.location)',
+    to:
+      '  assetDict["isFavorite"] = asset.isFavorite\n' +
+      '  assetDict["location"] = exportLocation(location: asset.location)',
+  },
+  {
+    file: resolve(root, 'node_modules/expo-media-library/ios/MediaLibraryModule.swift'),
+    mark: PROGRESS_EVENTS,
+    from: '    Events("mediaLibraryDidChange")',
+    to: '    Events("mediaLibraryDidChange", "assetProgress")',
+  },
+  {
+    file: resolve(root, 'node_modules/expo-media-library/ios/MediaLibraryModule.swift'),
+    mark: PROGRESS_IMAGE,
+    from:
+      '    let imageOptions = PHContentEditingInputRequestOptions()\n' +
+      '    imageOptions.isNetworkAccessAllowed = options.shouldDownloadFromNetwork',
+    to:
+      '    let imageOptions = PHContentEditingInputRequestOptions()\n' +
+      '    imageOptions.isNetworkAccessAllowed = options.shouldDownloadFromNetwork\n' +
+      '    imageOptions.progressHandler = { progress, _ in\n' +
+      '      self.sendEvent("assetProgress", ["id": asset.localIdentifier, "progress": progress])\n' +
+      '    }',
+  },
+  {
+    file: resolve(root, 'node_modules/expo-media-library/ios/MediaLibraryModule.swift'),
+    mark: PROGRESS_VIDEO,
+    from:
+      '    let videoOptions = PHVideoRequestOptions()\n' +
+      '    videoOptions.isNetworkAccessAllowed = options.shouldDownloadFromNetwork',
+    to:
+      '    let videoOptions = PHVideoRequestOptions()\n' +
+      '    videoOptions.isNetworkAccessAllowed = options.shouldDownloadFromNetwork\n' +
+      '    videoOptions.progressHandler = { progress, _, _, _ in\n' +
+      '      self.sendEvent("assetProgress", ["id": asset.localIdentifier, "progress": progress])\n' +
+      '    }',
   },
 ];
 

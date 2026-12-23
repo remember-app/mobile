@@ -13,6 +13,7 @@ import type {
   GenerateSongResponse,
   ItemLinksResponse,
   ItemResponse,
+  ItemViewsResponse,
   JoinResponse,
   LabelResponse,
   LoginResponse,
@@ -67,6 +68,8 @@ export type MediaCameraWire = CameraResponse;
 export type MediaWire = MediaResponse;
 export type AnalysisWire = AnalysisResponse;
 export type ItemWire = ItemResponse;
+
+export type ItemViewsWire = ItemViewsResponse;
 
 export type UploadWire = UploadResponse;
 export type UploadPlanWire = UploadPlanResponse;

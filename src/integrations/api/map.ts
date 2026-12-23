@@ -209,6 +209,7 @@ export function toItem(wire: ItemWire): Item {
     labelIds: wire.item.labelIds,
     analysis: wire.item.analysis,
     createdAt: date(wire.item.createdAt),
+    derive: wire.derive,
   };
 }
 

@@ -1,4 +1,3 @@
-import { BlurView } from 'expo-blur';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, ChevronDown, ImageOff, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,6 +14,8 @@ import {
   loadDeviceAssets,
   loadProjects,
   markSuspected,
+  noteDownloadProgress,
+  previewSourceOf,
   promptContribution,
   refreshGalleryAll,
   removeUploads,
@@ -34,15 +35,15 @@ import { useGalleryViewer } from '@/ui/components/media/gallery-viewer';
 import type { Photo } from '@/ui/components/media/photo-grid';
 import { deviceTileOf, deviceViewerOf } from '@/ui/components/media/photo-item';
 import { useGallerySelection } from '@/ui/gallery-selection';
-import { useProjectCard, useUploads } from '@/ui/hooks';
+import { useProjectCard, useReservedUploadBytes } from '@/ui/hooks';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { BackButton, Button, IconButton } from '@/ui/kit/controls/button';
-import { Glass } from '@/ui/kit/primitives/glass';
 import { Text } from '@/ui/kit/primitives/text';
 import { offerStorage } from '@/ui/storage-offer';
 import { radius, space, useTheme } from '@/ui/theme';
 
 const PAGE = 60;
+const RANGE_PAGE = 300;
 
 type Resolved = {
   uri: string;
@@ -56,18 +57,11 @@ type Resolved = {
   durationSeconds: number | null;
 };
 
-const COLLECTIONS = [
-  'all',
-  'favorites',
-  'videos',
-  'photos',
-] as const satisfies readonly DeviceCollection[];
+const COLLECTIONS = ['all', 'favorites'] as const satisfies readonly DeviceCollection[];
 
 const LABELS = {
   all: 'picker.all',
   favorites: 'picker.favorites',
-  videos: 'picker.videos',
-  photos: 'picker.photos',
 } as const;
 
 export default function PickScreen() {
@@ -75,8 +69,8 @@ export default function PickScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const project = useProjectCard(id as ProjectId);
-  const uploads = useUploads();
-  const { color, name, shadow } = useTheme();
+  const reserved = useReservedUploadBytes(id as ProjectId);
+  const { color } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [assets, setAssets] = useState<DeviceAsset[]>([]);
@@ -111,9 +105,6 @@ export default function PickScreen() {
   const resolving = useRef(
     new Map<string, Promise<Awaited<ReturnType<typeof resolveDeviceAsset>>>>(),
   );
-  const reserved = uploads.items
-    .filter((upload) => upload.projectId === (id as ProjectId))
-    .reduce((sum, upload) => sum + upload.sizeBytes, 0);
   const available = project
     ? Math.max(0, project.consumables.storage.total - project.consumables.storage.used - reserved)
     : null;
@@ -144,6 +135,14 @@ export default function PickScreen() {
   };
   const ordered = datesOnly ? assets.filter(inDates) : assets;
   const label = t(LABELS[collection]);
+  const changeCollection = (next: DeviceCollection) => {
+    allSelected.current = false;
+    setCollection(next);
+    setMenu(false);
+    closePreview();
+    selection.clear();
+    setDatesOnly(false);
+  };
 
   useEffect(() => {
     void loadProjects();
@@ -188,12 +187,12 @@ export default function PickScreen() {
     }
   }, [collection, cursor, datesOnly]);
 
-  const localOf = useCallback((asset: DeviceAsset) => {
+  const localOf = useCallback((asset: DeviceAsset, onProgress?: (progress: number) => void) => {
     const cached = resolved.current.get(asset.id);
     if (cached) return Promise.resolve(cached);
     const running = resolving.current.get(asset.id);
     if (running) return running;
-    const promise = resolveDeviceAsset(asset.id)
+    const promise = resolveDeviceAsset(asset.id, onProgress)
       .then((local) => {
         resolved.current.set(asset.id, local);
         return local;
@@ -208,13 +207,15 @@ export default function PickScreen() {
   const loadRange = async () => {
     if (from === null || loadingRange.current) return;
     loadingRange.current = true;
-    const all: DeviceAsset[] = [...assets];
-    const seen = new Set(all.map((asset) => asset.id));
     const asked = collection;
-    let next = cursor;
+    const last = to ?? from + 24 * 60 * 60 * 1000;
+    const dates = { after: from - 1, before: last + 1 };
+    const all: DeviceAsset[] = [];
+    const seen = new Set<string>();
+    let next: string | undefined;
     try {
-      while (next) {
-        const page = await loadDeviceAssets(next, PAGE, asked);
+      do {
+        const page = await loadDeviceAssets(next, RANGE_PAGE, asked, dates);
         if (collectionRef.current !== asked) return;
         for (const asset of page.assets) {
           if (!seen.has(asset.id)) {
@@ -222,15 +223,13 @@ export default function PickScreen() {
             all.push(asset);
           }
         }
-        next = page.next;
-        const oldest = page.assets[page.assets.length - 1];
-        if (!oldest || new Date(oldest.createdAt).getTime() < from) break;
-      }
+        next = page.next ?? undefined;
+      } while (next);
     } finally {
       loadingRange.current = false;
     }
     setAssets(all);
-    setCursor(next);
+    setCursor(null);
     setDatesOnly(true);
     requestAnimationFrame(() => measureTile.current?.(0, () => undefined));
   };
@@ -274,7 +273,7 @@ export default function PickScreen() {
     const reserved = reserveUploads(
       projectId,
       chosen.map((asset) => ({
-        previewUri: asset.uri,
+        previewUri: previewSourceOf(asset),
         fileName: asset.fileName,
         kind: asset.kind,
         capturedAt: asset.createdAt,
@@ -412,10 +411,13 @@ export default function PickScreen() {
               const at = next++;
               if (at >= chosen.length) return;
               const asset = chosen[at];
+              const slot = reserved[at];
               let entry: Resolved | null = null;
               if (asset) {
                 try {
-                  const local = await localOf(asset);
+                  const local = await localOf(asset, (progress) => {
+                    if (slot) noteDownloadProgress(slot.localId, progress);
+                  });
                   entry = {
                     uri: local.uri,
                     previewUri: local.previewUri,
@@ -512,7 +514,13 @@ export default function PickScreen() {
             </View>
           ) : loading ? (
             <GallerySkeleton top={insets.top + 60} bottom={insets.bottom + 76} />
-          ) : ordered.length === 0 ? null : (
+          ) : ordered.length === 0 ? (
+            <View style={[styles.centre, { paddingTop: insets.top + 60 }]}>
+              <Text role="body" tone="muted">
+                {t(collection === 'favorites' ? 'picker.emptyFavorites' : 'picker.emptyAll')}
+              </Text>
+            </View>
+          ) : (
             <GalleryScreen
               key={collection}
               photos={photos}
@@ -563,21 +571,10 @@ export default function PickScreen() {
             <View style={styles.headCentre}>
               <Pressable
                 onPress={() => setMenu((was) => !was)}
-                style={[
-                  styles.title,
-                  {
-                    backgroundColor: color.glassFill,
-                    borderColor: color.glassEdge,
-                    boxShadow: shadow.glass,
-                  },
-                ]}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                style={[styles.title, { backgroundColor: color.surface, borderColor: color.line }]}
               >
-                <BlurView
-                  intensity={24}
-                  tint={name === 'dark' ? 'dark' : 'light'}
-                  pointerEvents="none"
-                  style={StyleSheet.absoluteFill}
-                />
                 <Text role="barTitle">{label}</Text>
                 <ChevronDown size={18} color={color.paper} />
               </Pressable>
@@ -598,26 +595,22 @@ export default function PickScreen() {
           {menu ? (
             <>
               <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenu(false)} />
-              <Glass
+              <View
                 style={[
                   styles.menu,
                   {
                     top: insets.top + 56,
                     left: (width - 240) / 2,
+                    backgroundColor: color.surface,
+                    borderColor: color.line,
                   },
                 ]}
               >
                 {COLLECTIONS.map((item) => (
                   <Pressable
                     key={item}
-                    onPress={() => {
-                      allSelected.current = false;
-                      setCollection(item);
-                      setMenu(false);
-                      closePreview();
-                      selection.clear();
-                      setDatesOnly(false);
-                    }}
+                    onPress={() => changeCollection(item)}
+                    accessibilityRole="button"
                     style={styles.option}
                   >
                     <Text role="row" tone={item === collection ? 'paper' : 'muted'}>
@@ -626,7 +619,7 @@ export default function PickScreen() {
                     {item === collection ? <Check size={18} color={color.accent} /> : null}
                   </Pressable>
                 ))}
-              </Glass>
+              </View>
             </>
           ) : null}
         </GalleryLayer>
@@ -663,8 +656,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 240,
     borderRadius: radius.card,
+    borderWidth: 1,
     paddingVertical: space.s1,
     zIndex: 30,
+    overflow: 'hidden',
   },
   option: {
     minHeight: 48,

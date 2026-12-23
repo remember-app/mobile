@@ -36,9 +36,11 @@ import {
   subscribeSongs,
   subscribeSuggestions,
   subscribeSystemMedia,
+  subscribeUploadStage,
   subscribeUploads,
   suggestionsState,
   systemMediaState,
+  uploadDownloadProgress,
   uploadsState,
   watchMontages,
 } from '@/functionality';
@@ -84,6 +86,32 @@ export function useContributionPrompt(projectId: ProjectId) {
 export const useAvatar = () => useStore(subscribeAvatar, avatarState);
 export const useProjects = () => useStore(subscribeProjects, projectsState);
 export const useUploads = () => useStore(subscribeUploads, uploadsState);
+
+/** Срез одной загрузки для плитки: статус, ход отправки и скачивания одним значением. */
+export function useUploadStage(localId?: string): string {
+  const read = useCallback(() => {
+    if (!localId) return '';
+    const upload = uploadsState().items.find((item) => item.localId === localId);
+    if (!upload) return '';
+    const total = upload.partBytes === null ? 0 : Math.ceil(upload.sizeBytes / upload.partBytes);
+    const done = Object.keys(upload.parts).length;
+    const download = Math.round(uploadDownloadProgress(localId) * 100);
+    return `${upload.status}:${done}/${total}:${download}`;
+  }, [localId]);
+  return useSyncExternalStore(subscribeUploadStage, read, read);
+}
+
+/** Сколько байт занято незавершёнными загрузками воспоминания. */
+export function useReservedUploadBytes(projectId: ProjectId): number {
+  const read = useCallback(
+    () =>
+      uploadsState()
+        .items.filter((item) => item.projectId === projectId)
+        .reduce((sum, item) => sum + item.sizeBytes, 0),
+    [projectId],
+  );
+  return useSyncExternalStore(subscribeUploads, read, read);
+}
 export const useContacts = () => useStore(subscribeContacts, contactsState);
 export const useSuggestions = () => useStore(subscribeSuggestions, suggestionsState);
 export const usePush = () => useStore(subscribePush, pushState);

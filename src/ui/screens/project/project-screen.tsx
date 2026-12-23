@@ -19,14 +19,17 @@ import {
   loadMoreGallery,
   loadMovies,
   loadProjects,
+  localKeyOf,
   localPreviewOf,
   nearDuplicateExtras,
   onUploaded,
   refreshGalleryAll,
+  refreshItems,
   removeItem,
   removeItems,
   removeProjectUploads,
   removeUpload,
+  retryDerive,
   retryUpload,
   saveItemsToPhone,
   sendSuspected,
@@ -56,6 +59,7 @@ import { useGalleryViewer } from '@/ui/components/media/gallery-viewer';
 import { useMediaInfo } from '@/ui/components/media/info/media-info';
 import type { Photo } from '@/ui/components/media/photo-grid';
 import { tileOf } from '@/ui/components/media/photo-item';
+import type { TileUpload } from '@/ui/components/media/photo-tile';
 import { DuplicateThreshold } from '@/ui/components/project/duplicate-threshold';
 import { ProjectHeader } from '@/ui/components/project/project-header';
 import type { ProjectNotification } from '@/ui/components/project/project-notifications';
@@ -81,6 +85,8 @@ import { IconButton } from '@/ui/kit/controls/button';
 import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { Missing } from '@/ui/screens/chrome';
 import { space } from '@/ui/theme';
+
+const DERIVE_POLL_MS = 1000;
 
 export default function ProjectScreen() {
   const { t } = useTranslation();
@@ -146,6 +152,25 @@ export default function ProjectScreen() {
     });
   }, [projectId]);
 
+  // Свежие кадры после загрузки читаются один раз; пока идёт обработка, спрашиваем их,
+  // чтобы превью и производные версии появлялись сами, без повторного входа на экран.
+  // Список кадров в опросе меняется — таймер продолжает идти, а не перезапускается на каждом.
+  const pendingDerives = useRef<ProjectItemId[]>([]);
+  pendingDerives.current = gallery.items
+    .filter((item) => item.derive === 'queued' || item.derive === 'running')
+    .map((item) => item.id);
+  const hasPendingDerives = pendingDerives.current.length > 0;
+  useEffect(() => {
+    if (!hasPendingDerives) return;
+    const tick = () => {
+      const ids = pendingDerives.current;
+      if (ids.length > 0) void refreshItems(projectId, ids).catch(() => undefined);
+    };
+    tick();
+    const timer = setInterval(tick, DERIVE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [hasPendingDerives, projectId]);
+
   const pending = useMemo(
     () => uploads.items.filter((upload) => upload.projectId === projectId),
     [uploads.items, projectId],
@@ -177,6 +202,10 @@ export default function ProjectScreen() {
   const suspected = useMemo(
     () => pending.filter((upload) => upload.status === 'suspected'),
     [pending],
+  );
+  const deriveFailed = useMemo(
+    () => gallery.items.filter((item) => item.derive === 'failed'),
+    [gallery.items],
   );
   const contributionPrompt = useContributionPrompt(projectId);
   // Сервер убирает кадр-дубль из воспоминания: перечитываем галерею, чтобы он исчез.
@@ -215,15 +244,30 @@ export default function ProjectScreen() {
   // поэтому место не меняется ни по ходу отправки, ни после неё.
   const photos = useMemo<Photo[]>(() => {
     const labelColors = new Map(labels.labels.map((label) => [label.id, label.color]));
-    const filePhoto = (item: (typeof visibleItems)[number]): Photo => {
+    const uploadOf = (upload: (typeof pending)[number]): TileUpload =>
+      upload.status === 'suspected'
+        ? { localId: upload.localId, failed: false, duplicate: true }
+        : {
+            localId: upload.localId,
+            failed: upload.status === 'failed',
+            // Загруженный файл уже на сервере: отменить его на этой плите уже нельзя.
+            onCancel: upload.itemId === null ? () => removeUpload(upload.localId) : undefined,
+          };
+    const filePhoto = (
+      item: (typeof visibleItems)[number],
+      upload?: (typeof pending)[number],
+    ): Photo => {
       // Крупная ссылка нужна только просмотрщику — плитка её не ждёт.
       const tile = tileOf(item);
-      // Пока сервер не отдал производные версии, показываем предпросмотр с телефона.
+      // Свой кадр показываем с локального предпросмотра всю сессию — без подмены на
+      // серверное превью, иначе плитка на миг обнажается при каждой обработке.
       const local = localPreviewOf(item.id);
       return {
         ...tile,
-        source: tile.source ?? local ?? null,
-        preview: tile.preview ?? local ?? null,
+        key: localKeyOf(item.id),
+        source: local ?? tile.source ?? null,
+        preview: local ?? tile.preview ?? null,
+        upload: upload ? uploadOf(upload) : undefined,
         selected: selecting ? selection.has(item.id) : undefined,
         author:
           filters.uploaderIds.length > 0
@@ -243,6 +287,7 @@ export default function ProjectScreen() {
       const poster = upload.posterUri;
       return {
         id,
+        key: upload.localId,
         source: poster,
         preview: poster,
         original: null,
@@ -252,39 +297,25 @@ export default function ProjectScreen() {
           upload.kind === 'video' && upload.durationSeconds !== null
             ? duration(upload.durationSeconds)
             : undefined,
-        upload:
-          upload.status === 'suspected'
-            ? { localId: upload.localId, failed: false, duplicate: true }
-            : {
-                localId: upload.localId,
-                failed: upload.status === 'failed',
-                onCancel: () => removeUpload(upload.localId),
-              },
+        upload: uploadOf(upload),
         capturedAt: upload.capturedAt ? new Date(upload.capturedAt) : null,
       } satisfies Photo;
     };
 
     const loaded = new Map(visibleItems.map((item) => [item.id, item] as const));
-    const existing = new Set(gallery.items.map((item) => item.id));
     const occupied = new Set<string>();
     const entries: { at: number; photo: Photo }[] = [];
     for (const upload of pending) {
+      if (upload.itemId !== null) occupied.add(upload.itemId);
       const item = upload.itemId === null ? undefined : loaded.get(upload.itemId);
+      const captured = upload.capturedAt ? new Date(upload.capturedAt) : null;
       if (item) {
-        occupied.add(item.id);
-        // Пока обработка не назвала настоящую дату, кадр стоит там, где стояла загрузка.
-        const date =
-          item.media.meta.at === null && upload.capturedAt
-            ? new Date(upload.capturedAt)
-            : itemDate(item);
-        entries.push({ at: date.getTime(), photo: filePhoto(item) });
+        // Пока загрузка числится в списке, плиткой остаётся она: кольцо прогресса
+        // доигрывает до конца и только потом уступает место кадру.
+        const date = item.media.meta.at === null && captured ? captured : itemDate(item);
+        entries.push({ at: date.getTime(), photo: filePhoto(item, upload) });
         continue;
       }
-      if (upload.itemId !== null) {
-        occupied.add(upload.itemId);
-        if (existing.has(upload.itemId)) continue;
-      }
-      const captured = upload.capturedAt ? new Date(upload.capturedAt) : null;
       entries.push({
         at: (captured ?? new Date()).getTime(),
         photo: sendingPhoto(upload, upload.itemId ?? upload.localId),
@@ -297,7 +328,16 @@ export default function ProjectScreen() {
     return entries
       .sort((left, right) => (filters.sort === 'new' ? right.at - left.at : left.at - right.at))
       .map((entry) => entry.photo);
-  }, [filters, gallery.items, visibleItems, labels.labels, settledPending, selecting, selection]);
+  }, [
+    filters,
+    gallery.items,
+    visibleItems,
+    labels.labels,
+    projectId,
+    settledPending,
+    selecting,
+    selection,
+  ]);
 
   const viewerPhotos = useMemo<Photo[]>(() => {
     if (open === null) return [];
@@ -367,6 +407,23 @@ export default function ProjectScreen() {
         ],
       });
     }
+    if (deriveFailed.length > 0) {
+      list.push({
+        id: 'derive',
+        question: t('project.deriveFailed', { count: deriveFailed.length }),
+        actions: [
+          {
+            label: t('upload.retry'),
+            primary: true,
+            onPress: () => {
+              for (const item of deriveFailed) {
+                void retryDerive(projectId, item.id).catch(() => undefined);
+              }
+            },
+          },
+        ],
+      });
+    }
     if (contributionPrompt) {
       const answer = (contribution: 'more_coming' | 'done') => {
         clearContributionPrompt(projectId);
@@ -382,7 +439,7 @@ export default function ProjectScreen() {
       });
     }
     return list;
-  }, [contributionPrompt, duplicates, failed, projectId, suspected, t]);
+  }, [contributionPrompt, deriveFailed, duplicates, failed, projectId, suspected, t]);
   // Возврат после всех хуков: удалённое воспоминание не должно менять их число в кадре.
   if (!project && projects.status !== 'loading') {
     return <Missing title={t('project.title')} message={t('project.notFound')} />;

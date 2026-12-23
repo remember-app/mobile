@@ -13,9 +13,17 @@ type Props = {
   stroke?: number;
   color?: string;
   track?: string;
+  duration?: number;
 };
 
-export function CircularProgress({ value, size = 28, stroke = 3, color, track }: Props) {
+export function CircularProgress({
+  value,
+  size = 28,
+  stroke = 3,
+  color,
+  track,
+  duration = 500,
+}: Props) {
   const theme = useTheme();
   const radius = (size - stroke) / 2;
   const length = 2 * Math.PI * radius;
@@ -26,8 +34,8 @@ export function CircularProgress({ value, size = 28, stroke = 3, color, track }:
   }));
 
   useEffect(() => {
-    progress.value = withTiming(share, { duration: 500 });
-  }, [progress, share]);
+    progress.value = withTiming(share, { duration });
+  }, [duration, progress, share]);
 
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>

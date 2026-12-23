@@ -13,6 +13,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import type { DeriveStatus } from '@/models';
 import { radius } from '@/ui/theme';
 
 import {
@@ -34,6 +35,8 @@ const AUTO_SCROLL_SPEED = 900;
 
 export type Photo = {
   id: string;
+  /** Стабильный ключ плитки: загрузка и её кадр остаются одной плиткой. */
+  key?: string;
   projectId?: string | null;
   source: ImageSource | string | null;
   viewerSource?: ImageSource | string | null;
@@ -53,6 +56,9 @@ export type Photo = {
   authorAvatarUrl?: string | null;
   labelColors?: string[];
   capturedAt?: Date | null;
+  /** Кадр из фототеки: сетка просит только локальную миниатюру. */
+  localOnly?: boolean;
+  derive?: DeriveStatus | null;
 };
 
 export type Rect = {
@@ -82,6 +88,8 @@ type ListItem = { key: string; index: number; photo: Photo };
 
 const GAP = 2;
 
+const keyOf = (photo: Photo): string => photo.key ?? photo.id;
+
 export function PhotoGrid({
   photos,
   onOpen,
@@ -109,7 +117,7 @@ export function PhotoGrid({
       const row: ListItem[] = [];
       for (let index = start; index < Math.min(start + PHOTO_COLUMNS, photos.length); index += 1) {
         const photo = photos[index];
-        if (photo) row.push({ key: photo.id, index, photo });
+        if (photo) row.push({ key: keyOf(photo), index, photo });
       }
       row.reverse();
       for (const item of row) {
@@ -341,7 +349,7 @@ export function PhotoGrid({
     if (!measureRef) return;
     measureRef.current = (index, done, center = blankIndex !== null) => {
       const photo = photos[index];
-      const node = photo ? cells.current.get(photo.id) : null;
+      const node = photo ? cells.current.get(keyOf(photo)) : null;
       const take = (target: ComponentRef<typeof View>) =>
         target.measureInWindow((x, y, w, h) => done({ x, y, width: w - GAP, height: h - GAP }));
       if (node && !center) {
@@ -352,7 +360,7 @@ export function PhotoGrid({
       if (target === undefined) return;
       const after = (attempt: number) => {
         requestAnimationFrame(() => {
-          const next = photo ? cells.current.get(photo.id) : null;
+          const next = photo ? cells.current.get(keyOf(photo)) : null;
           if (next) {
             take(next);
             return;
@@ -373,7 +381,7 @@ export function PhotoGrid({
   }, [blankIndex, layout, measureRef, photos]);
 
   const openTile = (index: number, photo: Photo) => {
-    const node = cells.current.get(photo.id);
+    const node = cells.current.get(keyOf(photo));
     if (!node) {
       onOpen(index);
       return;
@@ -413,8 +421,8 @@ export function PhotoGrid({
             return (
               <View
                 ref={(node) => {
-                  if (node) cells.current.set(photo.id, node);
-                  else cells.current.delete(photo.id);
+                  if (node) cells.current.set(item.key, node);
+                  else cells.current.delete(item.key);
                 }}
                 style={{ height: pitch, paddingRight: GAP, paddingBottom: GAP }}
               >
@@ -426,7 +434,7 @@ export function PhotoGrid({
                     style={[styles.cell, index === blankIndex ? styles.off : null]}
                   >
                     <PhotoTile
-                      id={photo.id}
+                      id={item.key}
                       group={photo.projectId}
                       source={photo.source}
                       upload={photo.upload}
@@ -439,6 +447,8 @@ export function PhotoGrid({
                       author={photo.author}
                       authorAvatarUrl={photo.authorAvatarUrl}
                       labelColors={photo.labelColors}
+                      localOnly={photo.localOnly}
+                      derive={photo.derive}
                       onPress={() => {
                         if (selecting && onSelect) {
                           onSelect(index, photo.selected !== true);

@@ -1,10 +1,10 @@
-import type { Item, ItemLinkVariant, Media } from '@/models';
+import type { DeriveStatus, Item, ItemLinkVariant, Media } from '@/models';
 import type { CursorPage } from '@/types/api';
 import type { MediaId, ProjectId, ProjectItemId } from '@/types/id';
 
 import { query, request } from './client';
 import { toCursorPage, toItem, toMedia } from './map';
-import type { CursorPageWire, ItemLinksWire, ItemWire, MediaWire } from './wire';
+import type { CursorPageWire, ItemLinksWire, ItemViewsWire, ItemWire, MediaWire } from './wire';
 
 export function listGallery(
   token: string,
@@ -18,6 +18,18 @@ export function listGallery(
 
 export function getItem(token: string, projectId: ProjectId, itemId: ProjectItemId): Promise<Item> {
   return request<ItemWire>(`/v1/projects/${projectId}/items/${itemId}`, { token }).then(toItem);
+}
+
+export function itemViews(
+  token: string,
+  projectId: ProjectId,
+  itemIds: ProjectItemId[],
+): Promise<Item[]> {
+  return request<ItemViewsWire>(`/v1/projects/${projectId}/items/views`, {
+    method: 'POST',
+    body: { itemIds },
+    token,
+  }).then((wire) => wire.items.map(toItem));
 }
 
 export function itemLinks(
@@ -68,4 +80,15 @@ export function updateItemComment(
     body: { comment },
     token,
   }).then(toItem);
+}
+
+export function retryDerive(
+  token: string,
+  projectId: ProjectId,
+  itemId: ProjectItemId,
+): Promise<DeriveStatus> {
+  return request<{ derive: DeriveStatus }>(`/v1/projects/${projectId}/items/${itemId}/derive`, {
+    method: 'POST',
+    token,
+  }).then((wire) => wire.derive);
 }

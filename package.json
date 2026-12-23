@@ -3,6 +3,14 @@
   "main": "expo-router/entry",
   "version": "0.1.0",
   "private": true,
+  "expo": {
+    "autolinking": {
+      "buildFromSource": [
+        "ExpoImage",
+        "ExpoMediaLibrary"
+      ]
+    }
+  },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",

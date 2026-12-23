@@ -11,6 +11,8 @@ export type ViewerPhoto = {
   video?: boolean;
   playbackUrl?: string | null;
   capturedAt?: Date | null;
+  /** Кадр из фототеки, оригинал которого лежит в iCloud. */
+  cloud?: boolean;
 };
 
 export type Box = { width: number; height: number };
