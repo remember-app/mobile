@@ -1,5 +1,5 @@
 import { useEventListener } from 'expo';
-import { useVideoPlayer } from 'expo-video';
+import { useVideoPlayer, type VideoPlayer } from 'expo-video';
 import { Pause, Play, Volume2, VolumeX } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,13 @@ import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { photo as photoTokens, radius, space, useTheme } from '@/ui/theme';
 
 import { VideoProgress } from './video-progress';
+
+export type ActiveVideo = {
+  player: VideoPlayer;
+  uri: string;
+  playing: boolean;
+  toggle: () => void;
+};
 
 export function useVideoPlayback({
   uri,

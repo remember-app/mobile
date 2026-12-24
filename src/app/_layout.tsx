@@ -7,6 +7,7 @@ import { Onest_700Bold } from '@expo-google-fonts/onest/700Bold';
 import { useFonts } from '@expo-google-fonts/onest/useFonts';
 import { Unbounded_600SemiBold } from '@expo-google-fonts/unbounded/600SemiBold';
 import { Unbounded_700Bold } from '@expo-google-fonts/unbounded/700Bold';
+import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -120,38 +121,40 @@ export default function RootLayout() {
       <GestureHandlerRootView style={[styles.root, { backgroundColor: theme.color.ink }]}>
         <LucideProvider strokeWidth={2.2}>
           <SafeAreaProvider>
-            <StatusBar style={theme.name === 'dark' ? 'light' : 'dark'} />
-            <ThemeProvider value={navigation}>
-              <View
-                style={styles.root}
-                onStartShouldSetResponderCapture={(event) => {
-                  maybeCloseOpenRows(event.nativeEvent.pageX, event.nativeEvent.pageY);
-                  return false;
-                }}
-              >
-                {gate === 'checking' ? null : gate === 'blocked' ? (
-                  <NoConnection onRetry={() => setAttempt((value) => value + 1)} />
-                ) : (
-                  <Stack
-                    screenOptions={{
-                      headerShown: false,
-                      animation: 'slide_from_right',
-                      animationDuration: 220,
-                      contentStyle: { backgroundColor: 'transparent' },
-                    }}
-                    screenLayout={({ route, children }) => (
-                      <ScreenSkin
-                        routeName={withoutGroups(route.name)}
-                        projectId={(route.params as { id?: ProjectId } | undefined)?.id}
-                      >
-                        {children}
-                      </ScreenSkin>
-                    )}
-                  />
-                )}
-                <NetworkBanner />
-              </View>
-            </ThemeProvider>
+            <BottomSheetModalProvider>
+              <StatusBar style={theme.name === 'dark' ? 'light' : 'dark'} />
+              <ThemeProvider value={navigation}>
+                <View
+                  style={styles.root}
+                  onStartShouldSetResponderCapture={(event) => {
+                    maybeCloseOpenRows(event.nativeEvent.pageX, event.nativeEvent.pageY);
+                    return false;
+                  }}
+                >
+                  {gate === 'checking' ? null : gate === 'blocked' ? (
+                    <NoConnection onRetry={() => setAttempt((value) => value + 1)} />
+                  ) : (
+                    <Stack
+                      screenOptions={{
+                        headerShown: false,
+                        animation: 'slide_from_right',
+                        animationDuration: 220,
+                        contentStyle: { backgroundColor: 'transparent' },
+                      }}
+                      screenLayout={({ route, children }) => (
+                        <ScreenSkin
+                          routeName={withoutGroups(route.name)}
+                          projectId={(route.params as { id?: ProjectId } | undefined)?.id}
+                        >
+                          {children}
+                        </ScreenSkin>
+                      )}
+                    />
+                  )}
+                  <NetworkBanner />
+                </View>
+              </ThemeProvider>
+            </BottomSheetModalProvider>
           </SafeAreaProvider>
         </LucideProvider>
       </GestureHandlerRootView>

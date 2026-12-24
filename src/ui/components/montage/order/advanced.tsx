@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, type ScrollViewInstance, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import PagerView from 'react-native-pager-view';
 
 import type { MontagePreference, MontagePreferenceCatalog, MontagePreferenceGroup } from '@/models';
 import type { Language } from '@/types/language';
@@ -33,7 +34,7 @@ export function AdvancedSheet({
   const { t } = useTranslation();
   const styles = useStyles();
   const [width, setWidth] = useState(0);
-  const pager = useRef<ScrollViewInstance>(null);
+  const pager = useRef<PagerView>(null);
   const page = useRef(0);
 
   const chosen = useMemo(() => new Set(selected), [selected]);
@@ -52,14 +53,14 @@ export function AdvancedSheet({
 
   const moveTo = (index: number) => {
     settle(index);
-    pager.current?.scrollTo({ x: page.current * width, animated: true });
+    pager.current?.setPage(page.current);
   };
 
   useEffect(() => {
     if (allAnswered || openGroups.length === 0 || width === 0) return;
     const target = Math.min(page.current, openGroups.length - 1);
     page.current = target;
-    requestAnimationFrame(() => pager.current?.scrollTo({ x: target * width, animated: false }));
+    pager.current?.setPageWithoutAnimation(target);
   }, [allAnswered, openGroups.length, width]);
 
   const commit = (next: Set<string>) => {
@@ -136,15 +137,12 @@ export function AdvancedSheet({
           ) : (
             <View onLayout={(event) => setWidth(Math.round(event.nativeEvent.layout.width))}>
               {openGroups.length === 0 ? null : width > 0 ? (
-                <ScrollView
+                <PagerView
                   ref={pager}
-                  horizontal
-                  pagingEnabled
-                  showsHorizontalScrollIndicator={false}
                   style={{ height: PAGER_HEIGHT }}
-                  onMomentumScrollEnd={(event) => {
-                    settle(Math.round(event.nativeEvent.contentOffset.x / width));
-                  }}
+                  initialPage={0}
+                  offscreenPageLimit={Math.max(1, openGroups.length - 1)}
+                  onPageSelected={(event) => settle(event.nativeEvent.position)}
                 >
                   {openGroups.map((group) => (
                     <GroupPage
@@ -159,7 +157,7 @@ export function AdvancedSheet({
                       onToggle={toggle}
                     />
                   ))}
-                </ScrollView>
+                </PagerView>
               ) : null}
             </View>
           )}

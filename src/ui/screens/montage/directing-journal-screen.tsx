@@ -1,7 +1,8 @@
+import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadGallery, loadLabels, loadMembers, loadMontages } from '@/functionality';
 import { isDuplicatesLabel, montageItems } from '@/models';
@@ -126,11 +127,11 @@ export default function DirectingJournalScreen() {
         }
       />
       <BottomSheet visible={open} onClose={() => setOpen(false)}>
-        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom }}>
+        <BottomSheetScrollView contentContainerStyle={{ paddingBottom: insets.bottom }}>
           <View style={{ paddingHorizontal: space.s4 }}>
             <Text role="body">{text}</Text>
           </View>
-        </ScrollView>
+        </BottomSheetScrollView>
       </BottomSheet>
     </>
   );

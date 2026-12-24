@@ -11,19 +11,26 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type ScrollViewInstance, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import {
+  GestureViewer,
+  type GestureViewerItemDimensionsResolver,
+  type GestureViewerRenderItemInfo,
+  useGestureViewerController,
+  useGestureViewerEvent,
+  useGestureViewerState,
+} from 'react-native-gesture-image-viewer';
 import Animated, {
   Easing,
   type SharedValue,
-  scrollTo,
   useAnimatedRef,
-  useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -49,10 +56,12 @@ import { PhotoInfo } from './info/photo-info';
 import type { Rect } from './photo-grid';
 import { PhotoStrip, STRIP_PITCH } from './photo-strip';
 import { boxFor, mediaSize, targetFor } from './viewer/geometry';
+import { verticalGestures } from './viewer/gestures';
 import { viewerLayout } from './viewer/layout';
+import { PhotoPage } from './viewer/photo-page';
 import type { ViewerPhoto } from './viewer/types';
-import { VideoFrame } from './viewer/video-frame';
-import { Zoomable } from './viewer/zoomable';
+import { type ActiveVideo, VideoControls } from './viewer/video-controls';
+import { VideoPage } from './viewer/video-page';
 
 export type { ViewerPhoto } from './viewer/types';
 
@@ -79,6 +88,14 @@ type Props = {
 type Phase = 'entering' | 'open' | 'leaving';
 
 const HUD_GAP = 60;
+const MAX_ZOOM = 2.5;
+
+const itemKey = (photo: ViewerPhoto) => photo.id;
+
+const itemDimensions: GestureViewerItemDimensionsResolver<ViewerPhoto> = (photo) => {
+  const size = mediaSize(photo);
+  return size ? { width: size.width, height: size.height } : undefined;
+};
 
 function ImageChecked({
   size = 24,
@@ -144,10 +161,21 @@ export function PhotoViewer({
   const panel = theme.name === 'dark' ? photo.viewer : theme.color.ink;
   const viewPhotos = photos;
   const start = Math.max(0, Math.min(initialIndex, viewPhotos.length - 1));
-  const indexRef = useRef(start);
-  const [index, setIndex] = useState(start);
-  const shownId = useRef<string | null>(viewPhotos[start]?.id ?? null);
-  const shownCount = useRef(viewPhotos.length);
+  // Библиотека держит листание сама: индекс открытия не должен меняться, когда
+  // экран присылает новый onIndex со своим прямоугольником плитки.
+  const opening = useRef(start).current;
+  const openingPhoto = viewPhotos[opening];
+  const cover = openingPhoto?.source ?? null;
+  const viewerId = useId();
+  const controller = useGestureViewerController(viewerId);
+  const viewerState = useGestureViewerState(viewerId);
+  const liveIndex =
+    viewerState.totalCount > 0 && viewPhotos.length > 0
+      ? Math.min(viewerState.currentIndex, viewPhotos.length - 1)
+      : opening;
+  const index = Math.max(0, liveIndex);
+  const currentPhoto = viewPhotos[index];
+  const current = currentPhoto?.source ?? null;
   const [hdIndex, setHdIndex] = useState(-1);
   const [details, setDetails] = useState<Record<string, string>>({});
   const [originals, setOriginals] = useState<Record<string, string>>({});
@@ -156,34 +184,26 @@ export function PhotoViewer({
   const [zoomed, setZoomed] = useState(false);
   const [info, setInfo] = useState(false);
   const [scrolling, setScrolling] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [speedMode, setSpeedMode] = useState(false);
+  const [activeVideo, setActiveVideo] = useState<ActiveVideo | null>(null);
   const dragY = useSharedValue(0);
   const lift = useSharedValue(0);
   const { width, height } = useWindowDimensions();
-  const mainRef = useAnimatedRef<ScrollViewInstance>();
   const stripRef = useAnimatedRef<ScrollViewInstance>();
-  const mainX = useSharedValue(start * width);
-  const stripX = useSharedValue(start * STRIP_PITCH);
+  const stripX = useSharedValue(opening * STRIP_PITCH);
   const stripActive = useSharedValue(0);
-  const initialMain = useMemo(() => ({ x: index * width, y: 0 }), [index, width]);
-  const cover = viewPhotos[start]?.source ?? null;
-  const currentPhoto = viewPhotos[index];
-  const current = currentPhoto?.source ?? null;
-  const startBox = boxFor(currentPhoto ? mediaSize(currentPhoto) : null, width, height);
   const layout = viewerLayout(width, height, insets);
   // Сколько миниатюр ленты помещается вокруг текущей с каждой стороны.
   const stripSpan = Math.max(1, Math.ceil(layout.stripWidth / (2 * STRIP_PITCH)));
   const hudBelow = layout.hudTop + insets.top + 56;
-  const startTop = (height - startBox.height) / 2;
-  // Страницы живут окном вокруг текущего кадра: листание соседних не требует
-  // монтировать все кадры воспоминания.
-  const from = Math.max(0, index - 2);
-  const to = Math.min(viewPhotos.length - 1, index + 2);
+  const currentBox = boxFor(currentPhoto ? mediaSize(currentPhoto) : null, width, height);
+  const startTop = (height - currentBox.height) / 2;
+  const photoBottom = startTop + currentBox.height;
   const grows = Boolean(origin && cover);
   const canInfo = Boolean(renderInfo);
   const [phase, setPhase] = useState<Phase>(grows ? 'entering' : 'open');
   const [chrome, setChrome] = useState(true);
-  const [muted, setMuted] = useState(false);
-  const [speedMode, setSpeedMode] = useState(false);
   const ownReveal = useSharedValue(1);
   const reveal = outerReveal ?? ownReveal;
   const progress = useSharedValue(grows ? 0 : 1);
@@ -198,6 +218,23 @@ export function PhotoViewer({
   const selectAnim = useSharedValue(selected === undefined ? 0 : 1);
   const originalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leaving = useRef(false);
+  const zoomedRef = useRef(false);
+  const shownId = useRef(viewPhotos[start]?.id ?? null);
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const photosRef = useRef(viewPhotos);
+  photosRef.current = viewPhotos;
+  const lastReported = useRef(opening);
+  const stripDragging = useRef(false);
+  const stripSynced = useRef(false);
+
+  const onZoom = useCallback(({ scale }: { scale: number }) => {
+    const next = scale > 1.01;
+    if (next === zoomedRef.current) return;
+    zoomedRef.current = next;
+    setZoomed(next);
+  }, []);
+  useGestureViewerEvent(viewerId, 'zoomChange', onZoom);
 
   useEffect(() => {
     setStatusBarHidden(!chrome || info || zoomed, 'fade');
@@ -232,47 +269,41 @@ export function PhotoViewer({
     };
   }, [reveal]);
 
-  const endScroll = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearEndScroll = useCallback(() => {
-    if (endScroll.current) {
-      clearTimeout(endScroll.current);
-      endScroll.current = null;
-    }
-  }, []);
-  useEffect(() => () => clearEndScroll(), [clearEndScroll]);
-
-  const jumpTo = useCallback(
-    (at: number) => {
-      mainX.value = at * width;
-      stripX.value = at * STRIP_PITCH;
-      mainRef.current?.scrollTo({ x: at * width, y: 0, animated: false });
-      stripRef.current?.scrollTo({ x: at * STRIP_PITCH, y: 0, animated: false });
-    },
-    [mainX, stripX, width],
-  );
-
-  const size = useRef({ width, height });
-  const realign = useRef(false);
+  // Старшие кадры приходят в начало списка: держим на экране тот же снимок,
+  // а не его прежний номер.
   useLayoutEffect(() => {
-    if (size.current.width === width && size.current.height === height) return;
-    size.current = { width, height };
-    realign.current = true;
-    jumpTo(indexRef.current);
-  }, [height, jumpTo, width]);
-
-  // Older pages can be added to either end of the strip, shifting indices. Follow the photo
-  // that is on screen instead of the number, or the viewer would silently jump to another one.
-  useLayoutEffect(() => {
-    if (viewPhotos.length === shownCount.current) return;
-    shownCount.current = viewPhotos.length;
     const id = shownId.current;
-    if (id === null) return;
+    if (id === null) {
+      shownId.current = viewPhotos[indexRef.current]?.id ?? null;
+      return;
+    }
     const at = viewPhotos.findIndex((photo) => photo.id === id);
-    if (at < 0 || at === indexRef.current) return;
-    indexRef.current = at;
-    setIndex(at);
-    jumpTo(at);
-  }, [jumpTo, viewPhotos]);
+    if (at < 0) {
+      shownId.current = viewPhotos[indexRef.current]?.id ?? null;
+      return;
+    }
+    if (at !== indexRef.current) controller.goToIndex(at, { animated: false });
+  }, [controller, viewPhotos]);
+
+  useEffect(() => {
+    const photo = photosRef.current[index];
+    if (photo) shownId.current = photo.id;
+  }, [index]);
+
+  useEffect(() => {
+    if (index === lastReported.current) return;
+    lastReported.current = index;
+    onIndex?.(index);
+  }, [index, onIndex]);
+
+  useEffect(() => {
+    if (!stripSynced.current) {
+      stripSynced.current = true;
+      return;
+    }
+    if (stripDragging.current) return;
+    stripRef.current?.scrollTo({ x: index * STRIP_PITCH, y: 0, animated: true });
+  }, [index]);
 
   useEffect(() => {
     if (info) return;
@@ -342,49 +373,8 @@ export function PhotoViewer({
 
   const targetLeft = origin?.x ?? 0;
   const targetTop = origin?.y ?? 0;
-  const enter = targetFor(viewPhotos[start], width, height);
-  const exit = targetFor(viewPhotos[index], width, height);
-
-  const update = useCallback(
-    (next: number) => {
-      if (next === indexRef.current) return;
-      indexRef.current = next;
-      shownId.current = viewPhotos[next]?.id ?? null;
-      dragY.value = 0;
-      setIndex(next);
-    },
-    [dragY, viewPhotos],
-  );
-
-  const lastSettled = useRef(start);
-  const settle = useCallback(
-    (next: number) => {
-      update(next);
-      if (lastSettled.current === next) return;
-      lastSettled.current = next;
-      onIndex?.(next);
-    },
-    [onIndex, update],
-  );
-
-  const scrub = useCallback(
-    (next: number) => {
-      const before = indexRef.current;
-      settle(next);
-      if (next !== before) mainRef.current?.scrollTo({ x: next * width, y: 0, animated: false });
-    },
-    [settle, width],
-  );
-
-  const mainScroll = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      mainX.value = event.contentOffset.x;
-      if (stripActive.value === 0) {
-        stripX.value = (event.contentOffset.x / width) * STRIP_PITCH;
-        scrollTo(stripRef, stripX.value, 0, false);
-      }
-    },
-  });
+  const enter = targetFor(openingPhoto, width, height);
+  const exit = targetFor(currentPhoto, width, height);
 
   const leave = useCallback(() => {
     leaving.current = true;
@@ -407,21 +397,102 @@ export function PhotoViewer({
     });
   }, [barFade, dragY, flight, fromSX, fromSY, fromY, onClose, onCloseStart, origin, phase, reveal]);
 
+  const { openInfo, closeInfo, dismiss } = verticalGestures({
+    height,
+    info,
+    canInfo,
+    zoomed,
+    lift,
+    dragY,
+    hudFade: barFade,
+    onInfo: setInfo,
+    onDismiss: leave,
+    reveal,
+  });
+  const vertical = Gesture.Race(openInfo, closeInfo, dismiss);
+
+  const scrub = useCallback(
+    (next: number) => {
+      controller.goToIndex(next, { animated: false });
+    },
+    [controller],
+  );
+
+  const handleScrolling = useCallback((value: boolean) => {
+    stripDragging.current = value;
+    setScrolling(value);
+  }, []);
+
+  const handleTap = useCallback(
+    (event: { item: ViewerPhoto; x: number; y: number }) => {
+      if (event.item.video && activeVideo) {
+        const insideX = event.x > width * 0.4 && event.x < width * 0.6;
+        const insideY = event.y > height * 0.4 && event.y < height * 0.6;
+        if (insideX && insideY) {
+          activeVideo.toggle();
+          return;
+        }
+      }
+      setChrome((shown) => !shown);
+    },
+    [activeVideo, height, width],
+  );
+
+  const renderItem = (
+    photo: ViewerPhoto,
+    at: number,
+    { isActive, setItemDimensions }: GestureViewerRenderItemInfo,
+  ) => {
+    const onDimensions = (w: number, h: number) => setItemDimensions({ width: w, height: h });
+    if (photo.video) {
+      return (
+        <VideoPage
+          key={photo.id}
+          photo={photo}
+          width={width}
+          height={height}
+          muted={muted}
+          speed={speedMode ? 2 : 1}
+          active={isActive}
+          zoomed={zoomed}
+          onSpeedChange={setSpeedMode}
+          onActiveVideo={setActiveVideo}
+          onDimensions={mediaSize(photo) ? undefined : onDimensions}
+        />
+      );
+    }
+    return (
+      <PhotoPage
+        key={photo.id}
+        source={photo.source}
+        hd={at === hdIndex ? (photo.original ?? details[photo.id] ?? null) : null}
+        group={photo.projectId}
+        cloud={photo.cloud}
+        onDimensions={onDimensions}
+      />
+    );
+  };
+
   const backdrop = useAnimatedStyle(() => {
     const drag = 1 - Math.min(Math.abs(dragY.value) / 300, 1);
     return { opacity: Math.min(progress.value, drag) * (1 - flight.value) };
   });
-  const coverScale = Math.max(1, (height * 0.4) / Math.max(startBox.height, 1));
+  const coverScale = Math.max(1, (height * 0.4) / Math.max(currentBox.height, 1));
   const coverY = -height * 0.3;
-  const pagerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: coverY * lift.value }, { scale: 1 + (coverScale - 1) * lift.value }],
+  const viewerStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: coverY * lift.value + dragY.value },
+      {
+        scale:
+          (1 + (coverScale - 1) * lift.value) * (1 - Math.min(Math.abs(dragY.value) / 2000, 0.15)),
+      },
+    ],
   }));
-  const photoBottom = startTop + startBox.height;
   const infoStyle = useAnimatedStyle(() => ({
     top: photoBottom + (height * 0.4 - photoBottom) * lift.value,
     opacity: Math.min(1, lift.value * 12),
   }));
-  const contentStyle = useAnimatedStyle(() => ({
+  const infoContentStyle = useAnimatedStyle(() => ({
     opacity: lift.value,
   }));
   const authorStyle = useAnimatedStyle(() => ({
@@ -561,103 +632,48 @@ export function PhotoViewer({
   return (
     <View style={StyleSheet.absoluteFill}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: background }, backdrop]} />
-      <Animated.View
-        style={[StyleSheet.absoluteFill, busy ? styles.off : null, pagerStyle]}
-        pointerEvents={busy ? 'none' : 'auto'}
-      >
-        <Animated.ScrollView
-          ref={mainRef}
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          onScroll={mainScroll}
-          scrollEventThrottle={16}
-          scrollEnabled={!zoomed}
-          contentOffset={initialMain}
-          onContentSizeChange={() => {
-            if (!realign.current) return;
-            realign.current = false;
-            const at = indexRef.current;
-            mainX.value = at * width;
-            mainRef.current?.scrollTo({ x: at * width, y: 0, animated: false });
-          }}
-          onScrollBeginDrag={() => {
-            clearEndScroll();
-            setScrolling(true);
-          }}
-          onScrollEndDrag={() => {
-            clearEndScroll();
-            endScroll.current = setTimeout(() => setScrolling(false), 220);
-          }}
-          onMomentumScrollBegin={clearEndScroll}
-          onMomentumScrollEnd={() => {
-            clearEndScroll();
-            setScrolling(false);
-            settle(Math.round(mainX.value / width));
-          }}
-          style={StyleSheet.absoluteFill}
+      <GestureDetector gesture={vertical}>
+        <Animated.View
+          style={[StyleSheet.absoluteFill, busy ? styles.off : null, viewerStyle]}
+          pointerEvents={busy ? 'none' : 'auto'}
         >
-          <View style={{ width: width * viewPhotos.length, height }}>
-            {viewPhotos.slice(from, to + 1).map((photo, offset) => {
-              const at = from + offset;
-              return (
-                <View key={photo.id} style={[styles.page, { left: at * width, width, height }]}>
-                  {photo.video ? (
-                    <VideoFrame
-                      photo={photo}
-                      width={width}
-                      height={height}
-                      layout={layout}
-                      dragY={dragY}
-                      lift={lift}
-                      hudFade={barFade}
-                      hudStyle={barStyle}
-                      info={info}
-                      canInfo={canInfo}
-                      onInfo={setInfo}
-                      onDismiss={leave}
-                      reveal={reveal}
-                      onTap={() => setChrome((shown) => !shown)}
-                      onZoomed={setZoomed}
-                      active={at === index}
-                      visible={chrome && !zoomed && at === index && !scrolling}
-                      muted={muted}
-                      onMutedChange={setMuted}
-                      speed={speedMode ? 2 : 1}
-                      onSpeedChange={setSpeedMode}
-                    />
-                  ) : (
-                    <Zoomable
-                      source={photo.source}
-                      hd={at === hdIndex ? (photo.original ?? details[photo.id] ?? null) : null}
-                      group={photo.projectId}
-                      cloud={photo.cloud}
-                      media={mediaSize(photo)}
-                      width={width}
-                      height={height}
-                      dragY={dragY}
-                      lift={lift}
-                      hudFade={barFade}
-                      info={info}
-                      canInfo={canInfo}
-                      onInfo={setInfo}
-                      onZoomed={setZoomed}
-                      onDismiss={leave}
-                      reveal={reveal}
-                      onTap={() => setChrome((shown) => !shown)}
-                    />
-                  )}
-                </View>
-              );
-            })}
-          </View>
-        </Animated.ScrollView>
-      </Animated.View>
+          <GestureViewer
+            id={viewerId}
+            data={viewPhotos as ViewerPhoto[]}
+            initialIndex={opening}
+            width={width}
+            height={height}
+            renderItem={renderItem}
+            getItemKey={itemKey}
+            getItemDimensions={itemDimensions}
+            maxZoomScale={MAX_ZOOM}
+            enablePinchZoom={!info}
+            enableDoubleTapZoom={!info}
+            dismiss={{ enabled: false }}
+            backdropStyle={styles.transparent}
+            onSingleTap={handleTap}
+          />
+        </Animated.View>
+      </GestureDetector>
+      {phase === 'open' && currentPhoto?.video && activeVideo && chrome && !zoomed && !scrolling ? (
+        <VideoControls
+          player={activeVideo.player}
+          uri={activeVideo.uri}
+          playing={activeVideo.playing}
+          muted={muted}
+          onToggle={activeVideo.toggle}
+          onMutedChange={setMuted}
+          width={width}
+          controlsWidth={layout.controlsWidth}
+          bottom={layout.controlsBottom}
+          style={barStyle}
+        />
+      ) : null}
       <Animated.View
         style={[styles.info, { backgroundColor: panel }, infoStyle]}
         pointerEvents={info ? 'auto' : 'none'}
       >
-        <Animated.View style={[styles.fill, contentStyle]}>
+        <Animated.View style={[styles.fill, infoContentStyle]}>
           <PhotoInfo lift={lift} onDismiss={() => setInfo(false)}>
             {renderInfo?.(index)}
           </PhotoInfo>
@@ -679,7 +695,7 @@ export function PhotoViewer({
         >
           <Image
             source={cover}
-            group={viewPhotos[start]?.projectId}
+            group={openingPhoto?.projectId}
             style={StyleSheet.absoluteFill}
             contentFit="contain"
           />
@@ -728,12 +744,12 @@ export function PhotoViewer({
         >
           <PhotoStrip
             photos={viewPhotos}
-            index={start}
+            index={index}
             layout={layout}
             scroller={stripRef}
             active={stripActive}
             scrollX={stripX}
-            onScrolling={setScrolling}
+            onScrolling={handleScrolling}
             onSettle={scrub}
           />
         </Animated.View>
@@ -880,12 +896,11 @@ const styles = StyleSheet.create({
   off: {
     opacity: 0,
   },
+  transparent: {
+    backgroundColor: 'transparent',
+  },
   flight: {
     position: 'absolute',
-  },
-  page: {
-    position: 'absolute',
-    top: 0,
   },
   info: {
     position: 'absolute',

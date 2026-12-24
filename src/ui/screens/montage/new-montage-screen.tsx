@@ -1,14 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Pressable,
-  ScrollView,
-  type ScrollViewInstance,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import PagerView from 'react-native-pager-view';
 import { useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -135,7 +129,7 @@ export default function NewMontageScreen() {
   const filterAnim = useSharedValue(0);
   const savedDescription = useRef('');
   const levelTouched = useRef(false);
-  const pager = useRef<ScrollViewInstance>(null);
+  const pager = useRef<PagerView>(null);
 
   const change = (patch: Partial<Draft> | ((was: Draft) => Partial<Draft>)) =>
     setDraft((was) => ({ ...was, ...(typeof patch === 'function' ? patch(was) : patch) }));
@@ -382,7 +376,7 @@ export default function NewMontageScreen() {
     setScrolling(false);
     setFiltering(false);
     const target = Math.max(0, Math.min(STEPS - 1, next));
-    pager.current?.scrollTo({ x: target * width, animated: true });
+    pager.current?.setPage(target);
     setIndex(target);
   };
 
@@ -520,18 +514,19 @@ export default function NewMontageScreen() {
     <View style={styles.root}>
       <View style={styles.pager} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
         {height > 0 ? (
-          <ScrollView
+          <PagerView
             ref={pager}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            onMomentumScrollEnd={(event) => {
-              setIndex(Math.round(event.nativeEvent.contentOffset.x / width));
+            style={styles.pager}
+            initialPage={0}
+            offscreenPageLimit={STEPS - 1}
+            onPageSelected={(event) => {
+              setIndex(event.nativeEvent.position);
               setScrolling(false);
               setFiltering(false);
             }}
           >
             <TemplatesPage
+              key="templates"
               width={width}
               height={height}
               top={headHeight}
@@ -543,6 +538,7 @@ export default function NewMontageScreen() {
               onChoose={pickTemplate}
             />
             <MetaPage
+              key="meta"
               width={width}
               height={height}
               top={headHeight}
@@ -558,6 +554,7 @@ export default function NewMontageScreen() {
               onChange={change}
             />
             <ShotsPage
+              key="shots"
               width={width}
               height={height}
               top={headHeight}
@@ -582,6 +579,7 @@ export default function NewMontageScreen() {
               olderAt={filters.sort === 'old' ? 'end' : 'start'}
             />
             <MusicPage
+              key="music"
               width={width}
               height={height}
               top={headHeight}
@@ -596,7 +594,7 @@ export default function NewMontageScreen() {
               generationError={musicError}
               active={index === 3}
             />
-            <OrderPage width={width} height={height}>
+            <OrderPage key="order" width={width} height={height}>
               <OrderScroll top={headHeight} bottom={bottom}>
                 <OrderSummary
                   title={draft.name.trim() || defaultName}
@@ -640,7 +638,7 @@ export default function NewMontageScreen() {
                 ) : null}
               </OrderScroll>
             </OrderPage>
-          </ScrollView>
+          </PagerView>
         ) : null}
       </View>
       <BlurBar edge="top">
