@@ -7,6 +7,7 @@ import { cacheFolderUsage, clearCache as clearDataCache } from '@/integrations/f
 import {
   clearMediaCache,
   clearMediaGroup,
+  DOWNLOAD_PRIORITY,
   mediaCacheUsage,
 } from '@/integrations/files/media-cache';
 import { saveToPhone, shareFile } from '@/integrations/files/save';
@@ -16,9 +17,13 @@ import { cachedVariant, keepVariant } from './source';
 
 export const cachedDetail = (item: Item): string | null => cachedVariant(item, 'detail');
 
-export const ensureDetail = (item: Item): Promise<string | null> => keepVariant(item, 'detail');
+export const ensureDetail = (
+  item: Item,
+  priority: number = DOWNLOAD_PRIORITY.background,
+): Promise<string | null> => keepVariant(item, 'detail', priority);
 
-const ensureOriginal = (item: Item): Promise<string | null> => keepVariant(item, 'original');
+const ensureOriginal = (item: Item): Promise<string | null> =>
+  keepVariant(item, 'original', DOWNLOAD_PRIORITY.focused);
 
 function dropTemporary(uri: string): void {
   try {

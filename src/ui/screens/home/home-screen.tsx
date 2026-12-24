@@ -3,7 +3,16 @@ import { useRouter } from 'expo-router';
 import { User } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, RefreshControl, type ScrollViewInstance, StyleSheet, View } from 'react-native';
+import {
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Pressable,
+  RefreshControl,
+  type ScrollViewInstance,
+  StyleSheet,
+  View,
+} from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { loadAvatar, loadMoreProjects, loadProjects } from '@/functionality';
@@ -11,9 +20,12 @@ import type { ProjectCard as ProjectCardModel } from '@/models';
 import { ProjectCardSkeleton } from '@/ui/components/feedback/skeletons';
 import { ProjectCard } from '@/ui/components/project/project-card';
 import { useProjects } from '@/ui/hooks';
+import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { ActionBar } from '@/ui/kit/controls/action-bar';
 import { Button, IconButton } from '@/ui/kit/controls/button';
 import { space, useTheme } from '@/ui/theme';
+
+const SCROLL_THRESHOLD = 16;
 
 export default function HomeScreen() {
   const { t } = useTranslation();
@@ -29,6 +41,31 @@ export default function HomeScreen() {
   const previousCount = useRef(0);
   // Пока список не встал вниз, держим его невидимым: иначе первый кадр мелькает сверху.
   const [placed, setPlaced] = useState(false);
+  const chrome = useSharedValue(1);
+  const [chromeShown, setChromeShown] = useState(true);
+  const shownRef = useRef(true);
+
+  useEffect(() => {
+    chrome.value = withTiming(chromeShown ? 1 : 0, { duration: 200 });
+  }, [chrome, chromeShown]);
+
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const fromBottom = Math.max(0, contentSize.height - layoutMeasurement.height - contentOffset.y);
+    const next = fromBottom <= SCROLL_THRESHOLD;
+    if (next === shownRef.current) return;
+    shownRef.current = next;
+    setChromeShown(next);
+  };
+
+  const actionStyle = useAnimatedStyle(() => ({
+    opacity: chrome.value,
+    transform: [{ translateY: (1 - chrome.value) * 96 }],
+  }));
+  const profileStyle = useAnimatedStyle(() => ({
+    opacity: chrome.value,
+    transform: [{ translateY: -(1 - chrome.value) * 72 }],
+  }));
 
   useEffect(() => {
     void loadProjects();
@@ -105,6 +142,8 @@ export default function HomeScreen() {
             paddingHorizontal: space.s4,
           }}
           ItemSeparatorComponent={() => <View style={styles.gap} />}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           onEndReached={() => void loadMoreProjects()}
           onEndReachedThreshold={0.6}
           renderItem={({ item }) => (
@@ -118,22 +157,32 @@ export default function HomeScreen() {
           )}
         />
       )}
-      <IconButton
-        icon={User}
-        label={t('home.profile')}
-        tone="surface"
-        size={44}
-        style={[styles.profile, { top: insets.top + space.s1 }]}
-        onPress={() => router.navigate('/profile')}
-      />
+      <BlurBar edge="top" />
+      <Animated.View
+        pointerEvents={chromeShown ? 'box-none' : 'none'}
+        style={[styles.profile, { top: insets.top + space.s1 }, profileStyle]}
+      >
+        <IconButton
+          icon={User}
+          label={t('home.profile')}
+          tone="surface"
+          size={44}
+          onPress={() => router.navigate('/profile')}
+        />
+      </Animated.View>
       {loading || cards.length > 0 ? (
-        <ActionBar>
-          <Button
-            label={t('home.create')}
-            variant="primary"
-            onPress={() => router.navigate('/create')}
-          />
-        </ActionBar>
+        <Animated.View
+          pointerEvents={chromeShown ? 'box-none' : 'none'}
+          style={[StyleSheet.absoluteFill, actionStyle]}
+        >
+          <ActionBar>
+            <Button
+              label={t('home.create')}
+              variant="primary"
+              onPress={() => router.navigate('/create')}
+            />
+          </ActionBar>
+        </Animated.View>
       ) : null}
     </View>
   );

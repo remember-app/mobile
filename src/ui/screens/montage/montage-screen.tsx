@@ -89,7 +89,7 @@ export default function MontageScreen() {
   useEffect(() => {
     if (!movieId) return;
     router.replace({
-      pathname: '/project/[id]/movie/[movieId]',
+      pathname: '/project/[id]/movies',
       params: { id: projectId, movieId },
     });
   }, [movieId, projectId, router]);
@@ -166,7 +166,7 @@ export default function MontageScreen() {
     <View style={styles.root}>
       <Board bar={bar} body={{ paddingBottom: insets.bottom + 100 }} refresh={refresh}>
         <View style={[styles.poster, { backgroundColor: color.raise }]}>
-          <MontageBackdrop frames={frames} seed={montage.id} cycling={!failed} />
+          <MontageBackdrop frames={frames} group={projectId} seed={montage.id} cycling={!failed} />
           {failed ? (
             <TriangleExclamationPoint size={40} color={color.danger} />
           ) : (

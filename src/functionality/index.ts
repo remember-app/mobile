@@ -1,3 +1,4 @@
+export { DOWNLOAD_PRIORITY } from '@/integrations/files/media-cache';
 export {
   applyAvatar,
   avatarState,

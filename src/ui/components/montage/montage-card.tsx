@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { loadGallery } from '@/functionality';
+import { cachedUrl, DOWNLOAD_PRIORITY, keepUrl } from '@/integrations/files/media-cache';
 import { itemThumb, type Montage, type Movie, montageItems, montageStage } from '@/models';
 import type { ProjectId } from '@/types/id';
 import { MontageBackdrop } from '@/ui/components/montage/movie-blocks';
@@ -26,7 +27,7 @@ export function openMontage(
 ): void {
   if (montage.status === 'done' && movie) {
     router.navigate({
-      pathname: '/project/[id]/movie/[movieId]',
+      pathname: '/project/[id]/movies',
       params: { id: projectId, movieId: movie.id },
     });
     return;
@@ -62,6 +63,14 @@ export function MontageCard({
   useEffect(() => {
     if (gallery.items.length === 0) void loadGallery(montage.projectId);
   }, [gallery.items.length, montage.projectId]);
+
+  // Готовый ролик начинаем качать уже с карточки: открытие экрана ролика не ждёт сеть.
+  useEffect(() => {
+    if (montage.status !== 'done' || !movie) return;
+    const playable = movie.previewUrl ?? movie.videoUrl;
+    if (!playable || cachedUrl(playable, montage.projectId)) return;
+    void keepUrl(playable, montage.projectId, 'misc', DOWNLOAD_PRIORITY.neighbor);
+  }, [montage.projectId, montage.status, movie]);
 
   const label = finished
     ? (movie?.name ?? t('montage.movie.title'))

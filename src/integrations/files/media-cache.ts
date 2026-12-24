@@ -1,8 +1,16 @@
-import { Directory, File, Paths } from 'expo-file-system';
-import { Image } from 'expo-image';
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
+
+import {
+  createDownloadQueue,
+  DOWNLOAD_PRIORITY,
+  type DownloadLane,
+  PreemptedError,
+} from './download-queue';
+
+export { DOWNLOAD_PRIORITY } from './download-queue';
 
 export type MediaScope = 'avatars' | 'system' | 'music' | 'misc';
-type Lane = 'image' | 'video' | 'other';
+type Lane = DownloadLane;
 
 export type MediaFile = {
   id: string;
@@ -21,7 +29,7 @@ export type MediaUsage = {
 
 const OTHER = 'other';
 const SCOPES: MediaScope[] = ['avatars', 'system', 'music', 'misc'];
-const LIMITS: Record<Lane, number> = { image: 3, video: 1, other: 2 };
+const LIMITS: Record<Lane, number> = { image: 6, video: 1, other: 2 };
 const MAX_BYTES = 600 * 1024 * 1024;
 const TIMEOUT_MS = 25_000;
 const root = () => new Directory(Paths.document, 'media');
@@ -76,8 +84,7 @@ function fileOf(file: MediaFile): File | null {
 
 function partOf(file: MediaFile): File | null {
   if (!validId(file.id) || !/^[a-z0-9]+$/i.test(file.ext)) return null;
-  const suffix = Math.random().toString(36).slice(2, 8);
-  return new File(folderOf(file.group, file.scope), `${file.id}.${file.ext}.${suffix}.part`);
+  return new File(folderOf(file.group, file.scope), `${file.id}.${file.ext}.part`);
 }
 
 function cacheKeyOf(file: MediaFile): string | null {
@@ -122,50 +129,7 @@ export async function cacheLocalFile(
   return target.uri;
 }
 
-const active: Record<Lane, number> = { image: 0, video: 0, other: 0 };
-const waiting: { lane: Lane; priority: number; start: () => void }[] = [];
-
-function pump(): void {
-  for (let index = 0; index < waiting.length; ) {
-    const task = waiting[index];
-    if (!task || active[task.lane] >= LIMITS[task.lane]) {
-      index += 1;
-      continue;
-    }
-    waiting.splice(index, 1);
-    active[task.lane] += 1;
-    task.start();
-  }
-}
-
-function schedule<T>(lane: Lane, priority: number, run: () => Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    waiting.push({
-      lane,
-      priority,
-      start: () => {
-        void run()
-          .then(resolve, reject)
-          .finally(() => {
-            active[lane] -= 1;
-            pump();
-          });
-      },
-    });
-    waiting.sort((left, right) => right.priority - left.priority);
-    pump();
-  });
-}
-
-const downloading = new Map<string, Promise<string | null>>();
-
-function tracked(key: string, run: () => Promise<string | null>): Promise<string | null> {
-  const running = downloading.get(key);
-  if (running) return running;
-  const promise = run().finally(() => downloading.delete(key));
-  downloading.set(key, promise);
-  return promise;
-}
+const queue = createDownloadQueue(LIMITS);
 
 const TRIM_CHUNK = 80;
 
@@ -269,6 +233,88 @@ async function trimCache(): Promise<void> {
 
 type DownloadProgress = { bytesWritten: number; totalBytes: number };
 
+// Видео качаем кусками, чтобы оборванная загрузка не пропадала: файл остаётся
+// на диске, и следующий заход просит у сервера остаток с того же байта.
+const CHUNK_BYTES = 4 * 1024 * 1024;
+
+async function downloadResumable(
+  url: string,
+  part: File,
+  signal: AbortSignal,
+  onProgress?: (progress: DownloadProgress) => void,
+): Promise<void> {
+  for (;;) {
+    if (signal.aborted) throw new PreemptedError();
+    if (!part.exists) part.create({ intermediates: true });
+    const offset = part.size;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(abort, TIMEOUT_MS);
+    try {
+      const response = await fetch(url, {
+        headers: { Range: `bytes=${offset}-${offset + CHUNK_BYTES - 1}` },
+        signal: controller.signal,
+      });
+      if (response.status === 416) {
+        const match = /^bytes\s+\*\/(\d+)/i.exec(response.headers.get('content-range') ?? '');
+        const total = match ? Number(match[1]) : null;
+        if (total !== null && offset === total) return;
+        if (total !== null && offset > total) {
+          part.create({ intermediates: true, overwrite: true });
+          continue;
+        }
+        throw new Error(`storage refused a range at ${offset}: ${response.status}`);
+      }
+      if (!response.ok) throw new Error(`storage refused a download: ${response.status}`);
+      let start = offset;
+      let total: number | null = null;
+      if (response.status === 206) {
+        const match = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)/i.exec(
+          response.headers.get('content-range') ?? '',
+        );
+        if (!match) throw new Error('storage returned a range without bounds');
+        start = Number(match[1]);
+        total = match[3] === '*' ? null : Number(match[3]);
+        if (start !== offset)
+          throw new Error(`storage returned a range from ${start}, wanted ${offset}`);
+      } else {
+        start = 0;
+        const length = Number(response.headers.get('content-length'));
+        total = Number.isFinite(length) && length > 0 ? length : null;
+        part.create({ intermediates: true, overwrite: true });
+      }
+      const body = new Uint8Array(await response.arrayBuffer());
+      if (body.byteLength === 0) throw new Error('storage returned an empty chunk');
+      const handle = part.open(FileMode.ReadWrite);
+      try {
+        handle.offset = start;
+        await handle.writeBytes(body);
+      } finally {
+        handle.close();
+      }
+      const written = start + body.byteLength;
+      onProgress?.({ bytesWritten: written, totalBytes: total ?? -1 });
+      if (total !== null && written >= total) return;
+      if (total === null && body.byteLength < CHUNK_BYTES) return;
+    } catch (error) {
+      if (signal.aborted) throw new PreemptedError();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+    }
+  }
+}
+
+function dropPart(part: File): void {
+  try {
+    if (part.exists) part.delete();
+  } catch {
+    // the half-file was already gone
+  }
+}
+
 export function keepFile(
   file: MediaFile,
   resolveUrl: (fresh: boolean) => Promise<string | null>,
@@ -278,95 +324,64 @@ export function keepFile(
   if (!key) return Promise.resolve(null);
   const known = cachedFile(file);
   if (known) return Promise.resolve(known);
-  return tracked(key, () =>
-    schedule(file.lane ?? laneOf(file.ext), file.priority ?? 0, async () => {
-      const target = fileOf(file);
-      const part = partOf(file);
-      if (!target || !part) return null;
-      folderReady(file.group, file.scope ?? 'misc');
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        const url = await resolveUrl(attempt > 0);
-        if (!url) return null;
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-        try {
-          await File.downloadFileAsync(url, part, {
-            idempotent: true,
-            signal: controller.signal,
-            onProgress,
-          });
-          await part.move(target, { overwrite: true });
-          noteWritten(sizeOf(target));
-          return target.uri;
-        } catch (error) {
-          if (attempt === 1) console.warn(`media ${file.id} was not kept:`, error);
+  const lane = file.lane ?? laneOf(file.ext);
+  const resumable = lane === 'video';
+  return queue.enqueue(key, lane, file.priority ?? DOWNLOAD_PRIORITY.background, async (signal) => {
+    const cached = cachedFile(file);
+    if (cached) return cached;
+    const target = fileOf(file);
+    const part = partOf(file);
+    if (!target || !part) return null;
+    folderReady(file.group, file.scope ?? 'misc');
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (signal.aborted) throw new PreemptedError();
+      const url = await resolveUrl(attempt > 0);
+      if (!url) return null;
+      if (signal.aborted) throw new PreemptedError();
+      try {
+        if (resumable) {
+          await downloadResumable(url, part, signal, onProgress);
+        } else {
+          const controller = new AbortController();
+          const abort = () => controller.abort();
+          signal.addEventListener('abort', abort, { once: true });
+          const timer = setTimeout(abort, TIMEOUT_MS);
           try {
-            part.delete();
-          } catch {
-            // the half-file was already gone
+            await File.downloadFileAsync(url, part, {
+              idempotent: true,
+              signal: controller.signal,
+              onProgress,
+            });
+          } finally {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', abort);
           }
-        } finally {
-          clearTimeout(timer);
         }
+        await part.move(target, { overwrite: true });
+        noteWritten(sizeOf(target));
+        return target.uri;
+      } catch (error) {
+        if (signal.aborted) {
+          if (!resumable) dropPart(part);
+          throw new PreemptedError();
+        }
+        if (attempt === 1) console.warn(`media ${file.id} was not kept:`, error);
+        if (!resumable || (part.exists && part.size === 0)) dropPart(part);
       }
-      return null;
-    }),
-  );
+    }
+    return null;
+  });
 }
 
 export function keepUrl(
   url: string,
   group: string | null,
   scope: MediaScope = 'misc',
+  priority: number = DOWNLOAD_PRIORITY.background,
 ): Promise<string | null> {
   const key = urlKey(url);
   if (!key) return Promise.resolve(null);
-  return keepFile({ ...key, group, scope }, () => Promise.resolve(url));
-}
-
-const copying = new Map<string, Promise<string | null>>();
-
-export function keepLoaded(
-  url: string,
-  group: string | null,
-  scope: MediaScope = 'misc',
-): Promise<string | null> {
-  const key = urlKey(url);
-  if (!key) return Promise.resolve(null);
-  const file: MediaFile = { ...key, group, scope };
-  const known = cachedFile(file);
-  if (known) return Promise.resolve(known);
-  const cacheKey = `${cacheKeyOf(file)}:loaded`;
-  const running = copying.get(cacheKey);
-  if (running) return running;
-  const task = (async () => {
-    const target = fileOf(file);
-    const part = partOf(file);
-    if (!target || !part) return null;
-    try {
-      let source = await Image.getCachePathAsync(url);
-      if (!source) {
-        await new Promise((resolve) => setTimeout(resolve, 350));
-        source = await Image.getCachePathAsync(url);
-      }
-      if (!source) return null;
-      folderReady(group, scope);
-      await new File(source).copy(part, { overwrite: true });
-      await part.move(target, { overwrite: true });
-      noteWritten(sizeOf(target));
-      return target.uri;
-    } catch (error) {
-      console.warn(`displayed media ${file.id} could not be copied:`, error);
-      try {
-        part.delete();
-      } catch {
-        // the half-file was already gone
-      }
-      return null;
-    }
-  })().finally(() => copying.delete(cacheKey));
-  copying.set(cacheKey, task);
-  return task;
+  return keepFile({ ...key, group, scope, priority }, () => Promise.resolve(url));
 }
 
 async function sumFiles(directory: Directory): Promise<number> {

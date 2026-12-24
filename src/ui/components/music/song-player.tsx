@@ -7,7 +7,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { songUrl } from '@/functionality';
-import { cachedUrl, keepUrl } from '@/integrations/files/media-cache';
+import { cachedUrl, DOWNLOAD_PRIORITY, keepUrl } from '@/integrations/files/media-cache';
 import type { Song } from '@/models';
 import type { SongId } from '@/types/id';
 import { duration as clock } from '@/ui/format';
@@ -67,7 +67,7 @@ export function useSongPlayer(options?: {
       player.play();
       setSong(next);
       setPlaying(true);
-      if (local === url) void keepUrl(url, null, 'music');
+      if (local === url) void keepUrl(url, null, 'music', DOWNLOAD_PRIORITY.focused);
     } catch {
       setPlaying(false);
     }

@@ -13,7 +13,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { songUrl } from '@/functionality';
-import { cachedUrl, keepUrl } from '@/integrations/files/media-cache';
+import { cachedUrl, DOWNLOAD_PRIORITY, keepUrl } from '@/integrations/files/media-cache';
 import type { Song } from '@/models';
 import type { SongId } from '@/types/id';
 import { Button } from '@/ui/kit/controls/button';
@@ -76,7 +76,7 @@ export function MusicPage({
       player.replace(local ?? url);
       player.play();
       setPlayingId(song.id);
-      if (!local) void keepUrl(url, null, 'music');
+      if (!local) void keepUrl(url, null, 'music', DOWNLOAD_PRIORITY.focused);
     } catch {
       setPlayingId(null);
     }

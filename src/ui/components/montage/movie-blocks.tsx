@@ -1,8 +1,9 @@
 import { AudioLines, ChevronRight } from 'lucide-react-native';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { cachedUrl, DOWNLOAD_PRIORITY, keepUrl } from '@/integrations/files/media-cache';
 import { type Item, itemThumb } from '@/models';
 import { duration } from '@/ui/format';
 import { BottomSheet } from '@/ui/kit/chrome/bottom-sheet';
@@ -47,6 +48,16 @@ export function MontageBackdrop({
     }, 20_000);
     return () => clearInterval(timer);
   }, [cycling, frames.length]);
+
+  const prefetched = useRef<string | null>(null);
+  useEffect(() => {
+    if (frames.length < 2) return;
+    const next = frames[(index + 1) % frames.length];
+    if (!next || prefetched.current === next) return;
+    if (!/^https?:/i.test(next) || cachedUrl(next, group ?? null)) return;
+    prefetched.current = next;
+    void keepUrl(next, group ?? null, 'misc', DOWNLOAD_PRIORITY.neighbor);
+  }, [frames, group, index]);
 
   const source = frames[index % Math.max(frames.length, 1)] ?? null;
   if (!source) return null;

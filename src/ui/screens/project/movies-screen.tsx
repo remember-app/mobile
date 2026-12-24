@@ -1,6 +1,6 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { Sparkles } from 'lucide-react-native';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { movieOfMontage } from '@/models';
 import type { ProjectId } from '@/types/id';
 import { LoadError } from '@/ui/components/feedback/load-error';
 import { MontageCard, openMontage } from '@/ui/components/montage/montage-card';
+import { MovieViewer } from '@/ui/components/movie/movie-viewer';
 import { useMontages, useMovies, useProjectCard } from '@/ui/hooks';
 import { ScreenLogoButton } from '@/ui/kit/chrome/backdrop';
 import { Board, pageBody } from '@/ui/kit/chrome/bars';
@@ -18,17 +19,31 @@ import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { BackBar } from '@/ui/screens/chrome';
 import { space } from '@/ui/theme';
 
+type TransitionGuard = {
+  addListener: (
+    event: 'transitionEnd',
+    listener: (event: { data?: { closing?: boolean } }) => void,
+  ) => () => void;
+};
+
 export default function MoviesScreen() {
   const { t } = useTranslation();
   const router = useRouter();
+  const navigation = useNavigation() as unknown as TransitionGuard;
   const insets = useSafeAreaInsets();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, movieId: requestedMovieId } = useLocalSearchParams<{
+    id: string;
+    movieId?: string;
+  }>();
   const projectId = id as ProjectId;
   const project = useProjectCard(projectId);
   const montages = useMontages(projectId);
   const movies = useMovies(projectId);
   const admin = project?.myRole === 'admin';
   const hasFilm = movies.items.length > 0 || montages.items.length > 0;
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [entered, setEntered] = useState(false);
+  const openedRequest = useRef<string | null>(null);
 
   useEffect(() => {
     void loadProjects();
@@ -36,12 +51,32 @@ export default function MoviesScreen() {
     void loadMovies(projectId).catch(() => undefined);
   }, [projectId]);
 
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('transitionEnd', (event) => {
+      if (!event.data?.closing) setEntered(true);
+    });
+    // Если событие перехода не пришло (экран открыт без анимации), всё равно открываем.
+    const timer = setTimeout(() => setEntered(true), 360);
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
+  }, [navigation]);
+
+  useEffect(() => {
+    if (!entered || !requestedMovieId || openedRequest.current === requestedMovieId) return;
+    if (!movies.items.some((entry) => entry.id === requestedMovieId)) return;
+    openedRequest.current = requestedMovieId;
+    setViewing(requestedMovieId);
+  }, [entered, movies.items, requestedMovieId]);
+
   const create = () =>
     router.navigate({ pathname: '/project/[id]/new-montage', params: { id: projectId } });
   const loading = montages.status === 'loading' && montages.items.length === 0;
 
   return (
     <View style={styles.root}>
+      <Stack.Screen options={{ gestureEnabled: viewing === null }} />
       <Board
         refresh={() =>
           Promise.allSettled([
@@ -91,7 +126,13 @@ export default function MoviesScreen() {
                 montage={montage}
                 movie={movie}
                 wide
-                onPress={() => openMontage(router, projectId, montage, movie)}
+                onPress={() => {
+                  if (montage.status === 'done' && movie) {
+                    setViewing(movie.id);
+                    return;
+                  }
+                  openMontage(router, projectId, montage, movie);
+                }}
               />
             );
           })
@@ -104,6 +145,9 @@ export default function MoviesScreen() {
         <ActionBar>
           <Button label={t('montage.create')} variant="primary" onPress={create} />
         </ActionBar>
+      ) : null}
+      {viewing ? (
+        <MovieViewer projectId={projectId} movieId={viewing} onClose={() => setViewing(null)} />
       ) : null}
     </View>
   );

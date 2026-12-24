@@ -31,7 +31,13 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { cachedVariant, itemById, keepVariant, saveItemToPhone } from '@/functionality';
+import {
+  cachedVariant,
+  DOWNLOAD_PRIORITY,
+  itemById,
+  keepVariant,
+  saveItemToPhone,
+} from '@/functionality';
 import { confirmAction } from '@/ui/confirm';
 import { fullDay, time } from '@/ui/format';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
@@ -164,6 +170,8 @@ export function PhotoViewer({
   const current = currentPhoto?.source ?? null;
   const startBox = boxFor(currentPhoto ? mediaSize(currentPhoto) : null, width, height);
   const layout = viewerLayout(width, height, insets);
+  // Сколько миниатюр ленты помещается вокруг текущей с каждой стороны.
+  const stripSpan = Math.max(1, Math.ceil(layout.stripWidth / (2 * STRIP_PITCH)));
   const hudBelow = layout.hudTop + insets.top + 56;
   const startTop = (height - startBox.height) / 2;
   // Страницы живут окном вокруг текущего кадра: листание соседних не требует
@@ -293,7 +301,7 @@ export function PhotoViewer({
         if (!originals[photo.id]) setDetails((was) => ({ ...was, [photo.id]: cached }));
         return;
       }
-      void keepVariant(item, 'detail').then((local) => {
+      void keepVariant(item, 'detail', DOWNLOAD_PRIORITY.focused).then((local) => {
         // Поздний ответ не должен перерисовывать экран во время закрытия.
         if (leaving.current) return;
         if (local && !originals[photo.id]) setDetails((was) => ({ ...was, [photo.id]: local }));
@@ -301,6 +309,20 @@ export function PhotoViewer({
     }, 600);
     return () => clearTimeout(timer);
   }, [index, originals, viewPhotos]);
+
+  // Соседние кадры готовим заранее: свайп в сторону и полоса миниатюр вокруг текущей.
+  useEffect(() => {
+    for (let offset = -stripSpan; offset <= stripSpan; offset += 1) {
+      if (offset === 0) continue;
+      const photo = viewPhotos[index + offset];
+      if (!photo?.projectId || photo.cloud) continue;
+      const item = itemById(photo.projectId, photo.id);
+      if (!item) continue;
+      const variant = photo.video ? 'playback' : 'detail';
+      if (cachedVariant(item, variant)) continue;
+      void keepVariant(item, variant, DOWNLOAD_PRIORITY.neighbor);
+    }
+  }, [index, stripSpan, viewPhotos]);
 
   useEffect(() => () => setStatusBarHidden(false, 'fade'), []);
 
@@ -515,9 +537,14 @@ export function PhotoViewer({
       return;
     }
     setOriginalProgress(0);
-    void keepVariant(activeItem, 'original', 0, ({ bytesWritten, totalBytes }) => {
-      setOriginalProgress(totalBytes > 0 ? Math.min(1, bytesWritten / totalBytes) : 0.1);
-    }).then((local) => {
+    void keepVariant(
+      activeItem,
+      'original',
+      DOWNLOAD_PRIORITY.focused,
+      ({ bytesWritten, totalBytes }) => {
+        setOriginalProgress(totalBytes > 0 ? Math.min(1, bytesWritten / totalBytes) : 0.1);
+      },
+    ).then((local) => {
       setOriginalProgress(null);
       if (!local) return;
       setOriginals((was) => ({ ...was, [photo.id]: local }));

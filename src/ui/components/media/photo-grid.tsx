@@ -14,6 +14,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { cachedUrl, DOWNLOAD_PRIORITY, keepUrl } from '@/integrations/files/media-cache';
 import type { DeriveStatus } from '@/models';
 import { radius, useTheme } from '@/ui/theme';
 
@@ -96,6 +97,30 @@ export const PHOTO_GAP = 2;
 
 const keyOf = (photo: Photo): string => photo.key ?? photo.id;
 
+function sourceUrl(source: Photo['source']): string | null {
+  if (!source) return null;
+  if (typeof source === 'string') return source;
+  if (typeof source === 'number') return null;
+  if (Array.isArray(source)) {
+    for (const item of source) {
+      const uri = sourceUrl(item as Photo['source']);
+      if (uri) return uri;
+    }
+    return null;
+  }
+  if ('uri' in source) return source.uri ?? null;
+  return null;
+}
+
+function prefetchPreview(photo: Photo | undefined): void {
+  if (!photo || photo.upload) return;
+  const uri = sourceUrl(photo.source);
+  if (!uri || !/^https?:/i.test(uri)) return;
+  const group = photo.projectId ?? null;
+  if (cachedUrl(uri, group)) return;
+  void keepUrl(uri, group, 'misc', DOWNLOAD_PRIORITY.neighbor);
+}
+
 export function PhotoGrid({
   photos,
   onOpen,
@@ -132,6 +157,42 @@ export function PhotoGrid({
   const pitch = width / PHOTO_COLUMNS;
   const list = useRef<FlashListRef<ListItem>>(null);
   const cells = useRef(new Map<string, ComponentRef<typeof View> | null>());
+  const visibleRange = useRef<{ min: number; max: number } | null>(null);
+  const hiddenRef = useRef(false);
+  hiddenRef.current = blankIndex !== null;
+
+  const prefetchNeighbors = useCallback((min: number, max: number) => {
+    const current = visibleRange.current;
+    if (current && current.min === min && current.max === max) return;
+    visibleRange.current = { min, max };
+    const list = photosRef.current;
+    for (let index = Math.max(0, min - PHOTO_COLUMNS); index < min; index += 1) {
+      prefetchPreview(list[index]);
+    }
+    for (let index = max + 1; index <= Math.min(list.length - 1, max + PHOTO_COLUMNS); index += 1) {
+      prefetchPreview(list[index]);
+    }
+  }, []);
+
+  const onViewable = useCallback(
+    (info: { viewableItems: { item: ListItem; isViewable: boolean }[] }) => {
+      if (hiddenRef.current) return;
+      let min = Number.POSITIVE_INFINITY;
+      let max = Number.NEGATIVE_INFINITY;
+      for (const token of info.viewableItems) {
+        if (!token.isViewable) continue;
+        const index = token.item.index;
+        if (index < 0) continue;
+        if (index < min) min = index;
+        if (index > max) max = index;
+      }
+      if (!Number.isFinite(min) || !Number.isFinite(max)) return;
+      prefetchNeighbors(min, max);
+    },
+    [prefetchNeighbors],
+  );
+
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 1 }).current;
 
   const layout = useMemo(() => {
     const count = photos.length;
@@ -449,6 +510,8 @@ export function PhotoGrid({
           onStartReachedThreshold={olderAt === 'end' ? 2 : undefined}
           onEndReached={olderAt === 'start' ? onLoadOlder : undefined}
           onEndReachedThreshold={olderAt === 'start' ? 2 : undefined}
+          viewabilityConfig={viewabilityConfig}
+          onViewableItemsChanged={onViewable}
           onScroll={(event) => {
             const offset = event.nativeEvent.contentOffset.y;
             scrollRef.current = offset;
