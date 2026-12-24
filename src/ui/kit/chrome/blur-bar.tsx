@@ -1,7 +1,14 @@
 import MaskedViewBase from '@react-native-masked-view/masked-view';
 import { BlurView } from 'expo-blur';
-import type { ComponentType, ReactElement, ReactNode } from 'react';
-import { type StyleProp, StyleSheet, View, type ViewProps, type ViewStyle } from 'react-native';
+import { type ComponentType, type ReactElement, type ReactNode, useState } from 'react';
+import {
+  type LayoutChangeEvent,
+  type StyleProp,
+  StyleSheet,
+  View,
+  type ViewProps,
+  type ViewStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
@@ -11,22 +18,24 @@ const MaskedView = MaskedViewBase as unknown as ComponentType<
   ViewProps & { maskElement: ReactElement }
 >;
 
+// Хвост под содержимым бара: на нём размытие сходит на нет, поэтому кромка не читается.
+const TAIL = space.s7;
+
 type Props = {
   edge: 'top' | 'bottom';
   children: ReactNode;
   intensity?: number;
   shade?: boolean;
-  fill?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
-function Fade({ top }: { top: boolean }) {
+function Fade({ top, solid }: { top: boolean; solid: number }) {
   return (
     <Svg width="100%" height="100%">
       <Defs>
         <LinearGradient id="blurFade" x1="0" y1={top ? '0' : '1'} x2="0" y2={top ? '1' : '0'}>
           <Stop offset="0" stopColor="#ffffff" stopOpacity="1" />
-          <Stop offset="0.45" stopColor="#ffffff" stopOpacity="1" />
+          <Stop offset={solid} stopColor="#ffffff" stopOpacity="1" />
           <Stop offset="1" stopColor="#ffffff" stopOpacity="0" />
         </LinearGradient>
       </Defs>
@@ -35,14 +44,19 @@ function Fade({ top }: { top: boolean }) {
   );
 }
 
-export function BlurBar({ edge, children, intensity = 30, shade = true, fill, style }: Props) {
+export function BlurBar({ edge, children, intensity = 20, shade = true, style }: Props) {
   const insets = useSafeAreaInsets();
   const { color, name } = useTheme();
   const top = edge === 'top';
+  const [height, setHeight] = useState(0);
+  const solid = height > 0 ? Math.max(0, height - TAIL) / (height + TAIL) : 1;
+
+  const onLayout = (event: LayoutChangeEvent) => setHeight(event.nativeEvent.layout.height);
 
   return (
     <View
       pointerEvents="box-none"
+      onLayout={onLayout}
       style={[
         styles.layer,
         top
@@ -53,37 +67,20 @@ export function BlurBar({ edge, children, intensity = 30, shade = true, fill, st
     >
       <MaskedView
         pointerEvents="none"
-        style={[
-          styles.blur,
-          top
-            ? fill
-              ? { top: 0, bottom: 0 }
-              : { top: 0, height: insets.top }
-            : fill
-              ? { top: 0, bottom: 0 }
-              : { bottom: 0, height: insets.bottom },
-        ]}
-        maskElement={<Fade top={top} />}
+        style={[styles.blur, top ? { top: 0, bottom: -TAIL } : { bottom: 0, top: -TAIL }]}
+        maskElement={<Fade top={top} solid={solid} />}
       >
-        <BlurView
-          intensity={intensity}
-          tint={name === 'dark' ? 'dark' : 'light'}
-          style={StyleSheet.absoluteFill}
-        />
+        <View style={StyleSheet.absoluteFill}>
+          <BlurView
+            intensity={intensity}
+            tint={name === 'dark' ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          {shade ? (
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: `${color.ink}73` }]} />
+          ) : null}
+        </View>
       </MaskedView>
-      {shade ? (
-        <View
-          pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              experimental_backgroundImage: top
-                ? `linear-gradient(to bottom, ${color.ink}40, transparent)`
-                : `linear-gradient(to top, ${color.ink}40, transparent)`,
-            },
-          ]}
-        />
-      ) : null}
       {children}
     </View>
   );

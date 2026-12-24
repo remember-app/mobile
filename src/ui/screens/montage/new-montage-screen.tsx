@@ -147,15 +147,15 @@ export default function NewMontageScreen() {
     );
     void loadProjects();
     void loadGallery(projectId);
-    void loadProjectSongs(projectId);
-    void loadLibrarySongs();
-    void loadMontages(projectId, true).catch(() => undefined);
+    void loadProjectSongs(projectId).catch(() => undefined);
+    void loadLibrarySongs().catch(() => undefined);
+    void loadMontages(projectId).catch(() => undefined);
     void loadLabels(projectId).catch(() => undefined);
     void loadMembers(projectId).catch(() => undefined);
   }, [projectId]);
 
   useEffect(() => {
-    if (index === 2) void refreshGalleryAll(projectId);
+    if (index === 2) void refreshGalleryAll(projectId).catch(() => undefined);
   }, [index, projectId]);
 
   const filtered = isFiltered(filters);
@@ -279,7 +279,7 @@ export default function NewMontageScreen() {
     return [...visible].sort((left, right) => {
       const leftAt = itemDate(left).getTime();
       const rightAt = itemDate(right).getTime();
-      return filters.sort === 'new' ? rightAt - leftAt : leftAt - rightAt;
+      return filters.sort === 'new' ? leftAt - rightAt : rightAt - leftAt;
     });
   }, [duplicatesLabelId, filters, gallery.items]);
 
@@ -332,7 +332,7 @@ export default function NewMontageScreen() {
     photos.length === 0;
 
   const refreshSongs = useCallback(() => {
-    void loadProjectSongs(projectId, true);
+    void loadProjectSongs(projectId, true).catch(() => undefined);
   }, [projectId]);
 
   const musicGenerating = generating || songs.some((song) => song.status === 'generating');
@@ -458,7 +458,7 @@ export default function NewMontageScreen() {
           level: draft.level,
         },
       });
-      await refreshSession().catch(() => undefined);
+      await refreshSession(true).catch(() => undefined);
       void loadProjects();
       router.replace({
         pathname: '/project/[id]/montage/[montageId]',
@@ -496,7 +496,7 @@ export default function NewMontageScreen() {
 
   const emptyShots = index === 2 && draft.includeItemIds.length === 0;
   const selectAllShots = () => {
-    void refreshGalleryAll(projectId).then((items) => {
+    void refreshGalleryAll(projectId, true).then((items) => {
       // Выбираем всё, что проходит текущие фильтры, а не скрытое ими.
       const visible = filterItems(items, filters, duplicatesLabelId);
       change({ includeItemIds: visible.map((item) => item.id) });
@@ -579,6 +579,7 @@ export default function NewMontageScreen() {
                 if (moving !== scrolling) setScrolling(moving);
               }}
               onLoadOlder={() => void loadMoreGallery(projectId)}
+              olderAt={filters.sort === 'old' ? 'end' : 'start'}
             />
             <MusicPage
               width={width}
@@ -642,7 +643,7 @@ export default function NewMontageScreen() {
           </ScrollView>
         ) : null}
       </View>
-      <BlurBar edge="top" fill>
+      <BlurBar edge="top">
         <View
           onLayout={(event) =>
             setHeadHeight(event.nativeEvent.layout.height + insets.top + space.s2)
@@ -698,6 +699,7 @@ export default function NewMontageScreen() {
         viewer={galleryViewer.viewer}
         onClose={galleryViewer.close}
         onLoadMore={() => void loadMoreGallery(projectId)}
+        olderAt={filters.sort === 'old' ? 'end' : 'start'}
         onIndex={galleryViewer.onIndex}
         selected={shotId === null ? undefined : included.has(shotId)}
         onSelect={

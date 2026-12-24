@@ -139,6 +139,7 @@ export default function ProjectSettingsScreen() {
   return (
     <Board
       body={[styles.body, { paddingBottom: insets.bottom + space.s4 }]}
+      refresh={() => loadProjects(true).catch(() => undefined)}
       bar={
         <BackBar
           title={project.title}

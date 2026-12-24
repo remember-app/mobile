@@ -112,6 +112,14 @@ export function filterItems(
   });
 }
 
+/** Порядок показа в сетке: «new» кладёт новые кадры к нижнему краю, «old» — наоборот. */
+export function orderItems(items: readonly Item[], sort: GalleryFiltersValue['sort']): Item[] {
+  return [...items].sort((left, right) => {
+    const delta = itemDate(left).getTime() - itemDate(right).getTime();
+    return sort === 'new' ? delta : -delta;
+  });
+}
+
 export function isFiltered(value: GalleryFiltersValue): boolean {
   return (
     value.sort !== NO_FILTERS.sort ||

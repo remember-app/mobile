@@ -5,9 +5,10 @@ import {
   listMovies as apiList,
   renameMovie as apiRename,
 } from '@/integrations/api';
-import { readCache, removeCache, writeCache } from '@/integrations/files/cache';
 import type { Movie } from '@/models';
 import type { MovieId, ProjectId } from '@/types/id';
+
+import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 
 export type MoviesState = {
   status: 'loading' | 'ready' | 'error';
@@ -55,19 +56,19 @@ function revive(movie: Movie): Movie {
 
 function persist(projectId: ProjectId): void {
   const current = moviesState(projectId);
-  writeCache(cacheName(projectId), {
+  writeCached(cacheName(projectId), {
     items: current.items,
     nextOffset: current.nextOffset,
-  });
+  } satisfies Stored);
 }
 
 export function hydrateMovies(projectId: ProjectId): void {
-  const stored = readCache<Stored>(cacheName(projectId));
-  if (!stored || !Array.isArray(stored.items)) return;
+  const stored = readCached<Stored>(cacheName(projectId), CACHE_TTL.movies);
+  if (!stored || !Array.isArray(stored.value.items)) return;
   emit(projectId, {
     status: 'ready',
-    items: stored.items.map(revive),
-    nextOffset: stored.nextOffset,
+    items: stored.value.items.map(revive),
+    nextOffset: stored.value.nextOffset,
     error: null,
   });
 }
@@ -75,9 +76,10 @@ export function hydrateMovies(projectId: ProjectId): void {
 export async function loadMovies(projectId: ProjectId, force = false): Promise<void> {
   const existing = inFlight.get(projectId);
   if (existing) return existing;
+  if (moviesState(projectId).status !== 'ready') hydrateMovies(projectId);
+  if (!force && readCached(cacheName(projectId), CACHE_TTL.movies)?.fresh) return;
   const current = moviesState(projectId);
-  if (!force && current.status === 'ready') return;
-  emit(projectId, { ...current, status: 'loading', error: null });
+  if (current.items.length === 0) emit(projectId, { ...current, status: 'loading', error: null });
   const request = apiList(requireToken(), projectId)
     .then((page) => {
       emit(projectId, {
@@ -89,7 +91,11 @@ export async function loadMovies(projectId: ProjectId, force = false): Promise<v
       persist(projectId);
     })
     .catch((error: unknown) => {
-      emit(projectId, { ...moviesState(projectId), status: 'error', error });
+      emit(projectId, {
+        ...moviesState(projectId),
+        status: moviesState(projectId).items.length > 0 ? 'ready' : 'error',
+        error,
+      });
       throw error;
     })
     .finally(() => inFlight.delete(projectId));
@@ -124,12 +130,12 @@ export async function removeMovie(projectId: ProjectId, movieId: MovieId): Promi
 
 function forgetMovies(projectId: string): void {
   states.delete(projectId);
-  removeCache(cacheName(projectId));
+  dropCached(cacheName(projectId));
   for (const listener of listeners) listener();
 }
 
 export function clearMovies(): void {
-  for (const projectId of states.keys()) removeCache(cacheName(projectId));
+  for (const projectId of states.keys()) dropCached(cacheName(projectId));
   states.clear();
   for (const listener of listeners) listener();
 }

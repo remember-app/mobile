@@ -66,6 +66,7 @@ type Props = {
   onDelete?: (photo: ViewerPhoto) => void;
   loading?: ReactNode;
   empty?: ReactNode;
+  refresh?: () => unknown;
   header?: ReactNode | ((progress: SharedValue<number>) => ReactNode);
   footer?: ReactNode;
   hud?: GalleryHudConfig;
@@ -92,6 +93,7 @@ export function GalleryScreen({
   onDelete,
   loading,
   empty,
+  refresh,
   header,
   footer,
   hud,
@@ -121,6 +123,8 @@ export function GalleryScreen({
     else selection.deselect(photo.id);
   };
   const hidesSelection = hud !== undefined && !selecting;
+  // При сортировке «сначала старые» старшие кадры приходят в конец списка.
+  const olderAt = hud?.filters.sort === 'old' ? 'end' : 'start';
   // Список не пересобирается на открытие/закрытие просмотрщика: иначе сетка
   // каждый раз заново раскладывает все кадры прямо во время анимации.
   const shownPhotos = useMemo(
@@ -159,8 +163,10 @@ export function GalleryScreen({
           onRequire={onRequire}
           padding={padding}
           blankIndex={viewer?.index ?? null}
+          refresh={refresh}
           measureRef={measureRef}
           onLoadOlder={onLoadMore}
+          olderAt={olderAt}
           onScroll={
             hud
               ? (offset) => {
@@ -172,7 +178,7 @@ export function GalleryScreen({
         />
       )}
       {chromeLayer}
-      {hud && !loading && (photos.length > 0 || hud.showWhenEmpty) ? (
+      {hud && (loading || photos.length > 0 || hud.showWhenEmpty) ? (
         <GalleryHud
           chrome={chrome.chrome}
           selectionChrome={chrome.selectionChrome}
@@ -214,6 +220,7 @@ export function GalleryScreen({
         reveal={reveal}
         onIndex={onIndex}
         onLoadMore={onLoadMore}
+        olderAt={olderAt}
         selected={selecting && viewing ? selection?.has(viewing.id) : undefined}
         onSelect={
           selecting && viewing

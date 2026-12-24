@@ -5,9 +5,10 @@ import {
   updateSong as apiUpdate,
   listMySongs,
 } from '@/integrations/api';
-import { readCache, removeCache, writeCache } from '@/integrations/files/cache';
 import type { Song } from '@/models';
 import type { MediaId, SongId } from '@/types/id';
+
+import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 
 export type OwnSongsState = {
   status: 'loading' | 'ready' | 'error';
@@ -45,7 +46,7 @@ function notify(): void {
 
 function set(next: OwnSongsState): void {
   state = next;
-  writeCache(CACHE, next.items);
+  writeCached(CACHE, next.items);
   notify();
 }
 
@@ -53,21 +54,27 @@ const byName = (items: Song[]): Song[] =>
   [...items].sort((left, right) => left.name.localeCompare(right.name));
 
 export function hydrateOwnSongs(): void {
-  const stored = readCache<Song[]>(CACHE);
-  if (!Array.isArray(stored)) return;
-  state = { status: 'ready', items: stored, error: null };
+  const stored = readCached<Song[]>(CACHE, CACHE_TTL.ownSongs);
+  if (!stored || !Array.isArray(stored.value)) return;
+  state = { status: 'ready', items: stored.value, error: null };
   notify();
 }
 
 export async function loadOwnSongs(force = false): Promise<void> {
   if (inFlight) return inFlight;
-  if (!force && state.status === 'ready') return;
-  state = { ...state, status: 'loading', error: null };
-  notify();
+  if (!force && readCached(CACHE, CACHE_TTL.ownSongs)?.fresh) return;
+  if (state.items.length === 0) {
+    state = { ...state, status: 'loading', error: null };
+    notify();
+  }
   inFlight = listMySongs(requireToken(), { limit: 100 })
     .then((page) => set({ status: 'ready', items: page.items, error: null }))
     .catch((error: unknown) => {
-      state = { ...state, status: 'error', error };
+      state = {
+        ...state,
+        status: state.items.length > 0 ? 'ready' : 'error',
+        error,
+      };
       notify();
       throw error;
     })
@@ -111,7 +118,7 @@ export async function deleteOwnSong(songId: SongId): Promise<void> {
 
 export function clearOwnSongs(): void {
   state = EMPTY;
-  removeCache(CACHE);
+  dropCached(CACHE);
   notify();
 }
 

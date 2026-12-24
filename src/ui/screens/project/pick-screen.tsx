@@ -38,6 +38,7 @@ import { useGallerySelection } from '@/ui/gallery-selection';
 import { useProjectCard, useReservedUploadBytes } from '@/ui/hooks';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { BackButton, Button, IconButton } from '@/ui/kit/controls/button';
+import { PRESS, useReducedMotion } from '@/ui/kit/internal/interaction';
 import { Text } from '@/ui/kit/primitives/text';
 import { offerStorage } from '@/ui/storage-offer';
 import { radius, space, useTheme } from '@/ui/theme';
@@ -71,6 +72,7 @@ export default function PickScreen() {
   const project = useProjectCard(id as ProjectId);
   const reserved = useReservedUploadBytes(id as ProjectId);
   const { color } = useTheme();
+  const reduced = useReducedMotion();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [assets, setAssets] = useState<DeviceAsset[]>([]);
@@ -231,7 +233,6 @@ export default function PickScreen() {
     setAssets(all);
     setCursor(null);
     setDatesOnly(true);
-    requestAnimationFrame(() => measureTile.current?.(0, () => undefined));
   };
 
   const selectAll = () => {
@@ -240,9 +241,6 @@ export default function PickScreen() {
     // Выбираем всё за даты воспоминания, что проходит текущие фильтры.
     const picked = visible.filter(inDates);
     selection.replace(picked.map((asset) => asset.id));
-    if (picked.length > 0) {
-      requestAnimationFrame(() => measureTile.current?.(0, () => undefined));
-    }
   };
 
   const askContribution = (auto: boolean) => {
@@ -468,7 +466,7 @@ export default function PickScreen() {
       }
       return true;
     });
-    return filters.sort === 'old' ? [...filtered].reverse() : filtered;
+    return filters.sort === 'new' ? [...filtered].reverse() : filtered;
   }, [filters, ordered]);
 
   const photos = useMemo<Photo[]>(
@@ -531,6 +529,11 @@ export default function PickScreen() {
               onCloseStart={() => setClosingPreview(true)}
               onIndex={onIndex}
               measureRef={measureTile}
+              refresh={async () => {
+                const page = await loadDeviceAssets(undefined, PAGE, collection);
+                setAssets(page.assets);
+                setCursor(page.next);
+              }}
               onSelect={(index, selected) => {
                 const asset = visible[index];
                 if (!asset) return;
@@ -573,7 +576,11 @@ export default function PickScreen() {
                 onPress={() => setMenu((was) => !was)}
                 accessibilityRole="button"
                 accessibilityLabel={label}
-                style={[styles.title, { backgroundColor: color.surface, borderColor: color.line }]}
+                style={({ pressed }) => [
+                  styles.title,
+                  { backgroundColor: color.surface, borderColor: color.line },
+                  pressed && !reduced ? PRESS : null,
+                ]}
               >
                 <Text role="barTitle">{label}</Text>
                 <ChevronDown size={18} color={color.paper} />

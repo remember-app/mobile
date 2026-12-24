@@ -3,6 +3,8 @@ import { setItemAnalyses } from '@/functionality/media/gallery';
 import { type AnalysisJob, listAnalysisJobs as apiListAnalysisJobs } from '@/integrations/api';
 import type { ProjectId, ProjectItemId } from '@/types/id';
 
+import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
+
 export type AnalysisJobsState = {
   status: 'idle' | 'loading' | 'ready' | 'error';
   items: AnalysisJob[];
@@ -13,6 +15,7 @@ const EMPTY: AnalysisJobsState = { status: 'idle', items: [], error: null };
 const POLL_MS = 3000;
 
 const states = new Map<ProjectId, AnalysisJobsState>();
+const cacheName = (projectId: ProjectId) => `analysis-jobs-${projectId}`;
 const applied = new Map<ProjectId, Set<ProjectItemId>>();
 const listeners = new Set<() => void>();
 
@@ -37,9 +40,18 @@ function emit(projectId: ProjectId, next: AnalysisJobsState): void {
 
 const live = (job: AnalysisJob): boolean => job.status === 'queued' || job.status === 'running';
 
-export function loadAnalysisJobs(projectId: ProjectId): Promise<AnalysisJob[]> {
+export function hydrateAnalysisJobs(projectId: ProjectId): void {
+  const stored = readCached<{ items: AnalysisJob[] }>(cacheName(projectId), CACHE_TTL.analysisJobs);
+  if (!stored || !Array.isArray(stored.value.items)) return;
+  emit(projectId, { status: 'ready', items: stored.value.items, error: null });
+}
+
+export function loadAnalysisJobs(projectId: ProjectId, force = false): Promise<AnalysisJob[]> {
   const running = loads.get(projectId);
   if (running) return running;
+  if (analysisJobsState(projectId).status === 'idle') hydrateAnalysisJobs(projectId);
+  const cached = readCached<{ items: AnalysisJob[] }>(cacheName(projectId), CACHE_TTL.analysisJobs);
+  if (!force && cached?.fresh) return Promise.resolve(analysisJobsState(projectId).items);
   const request = fetchAnalysisJobs(projectId).finally(() => loads.delete(projectId));
   loads.set(projectId, request);
   return request;
@@ -62,6 +74,7 @@ async function fetchAnalysisJobs(projectId: ProjectId): Promise<AnalysisJob[]> {
       setItemAnalyses(projectId, described);
     }
     emit(projectId, { status: 'ready', items: answer.items, error: null });
+    writeCached(cacheName(projectId), { items: answer.items });
     return answer.items;
   } catch (error) {
     emit(projectId, {
@@ -100,7 +113,7 @@ async function tick(projectId: ProjectId): Promise<void> {
   const watch = watches.get(projectId);
   if (!watch) return;
   try {
-    await loadAnalysisJobs(projectId);
+    await loadAnalysisJobs(projectId, true);
   } catch {
     // keep the last known state; retry while there is something to watch
   }
@@ -116,6 +129,7 @@ export function clearAnalysisJobs(): void {
     if (watch.timer) clearTimeout(watch.timer);
   }
   watches.clear();
+  for (const projectId of states.keys()) dropCached(cacheName(projectId));
   states.clear();
   applied.clear();
   for (const listener of listeners) listener();

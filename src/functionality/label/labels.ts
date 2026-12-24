@@ -9,9 +9,10 @@ import {
   detachLabelItems,
   listLabels,
 } from '@/integrations/api';
-import { readCache, removeCache, writeCache } from '@/integrations/files/cache';
 import type { Label } from '@/models';
 import type { LabelId, ProjectId, ProjectItemId } from '@/types/id';
+
+import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 
 export type LabelsState = {
   status: 'loading' | 'ready' | 'error';
@@ -54,7 +55,10 @@ function emit(projectId: ProjectId, next: LabelsState): void {
 
 function persist(projectId: ProjectId): void {
   const current = labelsState(projectId);
-  writeCache(cacheName(projectId), { labels: current.labels, nextOffset: current.nextOffset });
+  writeCached(cacheName(projectId), {
+    labels: current.labels,
+    nextOffset: current.nextOffset,
+  } satisfies Stored);
 }
 
 function order(labels: Label[]): Label[] {
@@ -64,12 +68,12 @@ function order(labels: Label[]): Label[] {
 }
 
 export function hydrateLabels(projectId: ProjectId): void {
-  const stored = readCache<Stored>(cacheName(projectId));
-  if (!stored || !Array.isArray(stored.labels)) return;
+  const stored = readCached<Stored>(cacheName(projectId), CACHE_TTL.labels);
+  if (!stored || !Array.isArray(stored.value.labels)) return;
   emit(projectId, {
     status: 'ready',
-    labels: stored.labels,
-    nextOffset: stored.nextOffset,
+    labels: stored.value.labels,
+    nextOffset: stored.value.nextOffset,
     error: null,
   });
 }
@@ -81,7 +85,7 @@ export function clearLabels(): void {
 
 export function forgetLabels(projectId: ProjectId): void {
   states.delete(projectId);
-  removeCache(cacheName(projectId));
+  dropCached(cacheName(projectId));
   for (const listener of listeners) listener();
 }
 
@@ -92,7 +96,8 @@ export function labelById(projectId: ProjectId, labelId: LabelId): Label | undef
 export async function loadLabels(projectId: ProjectId, force = false): Promise<void> {
   const running = inFlight.get(projectId);
   if (running) return running;
-  if (!force && labelsState(projectId).status === 'ready') return;
+  if (labelsState(projectId).status !== 'ready') hydrateLabels(projectId);
+  if (!force && readCached(cacheName(projectId), CACHE_TTL.labels)?.fresh) return;
   const run = (async () => {
     try {
       const page = await listLabels(requireToken(), projectId);

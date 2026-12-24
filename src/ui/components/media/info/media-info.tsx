@@ -37,7 +37,7 @@ export function MediaInfo({ projectId, item }: { projectId: ProjectId; item: Ite
   }, [item.id, item.comment]);
 
   useEffect(() => {
-    void loadLabels(projectId);
+    void loadLabels(projectId).catch(() => undefined);
   }, [projectId]);
 
   const media = item.media;

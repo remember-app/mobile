@@ -43,7 +43,7 @@ export function AnalysisBlock({ projectId, item }: { projectId: ProjectId; item:
     setBusy(true);
     try {
       const result = await analyzeItems(token, projectId, [itemId], true);
-      await refreshSession().catch(() => undefined);
+      await refreshSession(true).catch(() => undefined);
       if (result.queued === 0) {
         Alert.alert(t('photo.analysis'), t('photo.analysisBusy'));
         return;

@@ -31,7 +31,13 @@ export default function AnalysisJobsScreen() {
 
   return (
     <View style={styles.root}>
-      <Board bar={<BackBar title={t('montage.analysisTitle')} />} body={pageBody}>
+      <Board
+        bar={<BackBar title={t('montage.analysisTitle')} />}
+        body={pageBody}
+        refresh={() =>
+          Promise.allSettled([loadGallery(projectId, true), loadAnalysisJobs(projectId, true)])
+        }
+      >
         {loading ? (
           <View style={styles.centre}>
             <CircularSpinner size={32} />

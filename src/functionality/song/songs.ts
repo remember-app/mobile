@@ -8,9 +8,10 @@ import {
   listLibrarySongs,
   listProjectSongs,
 } from '@/integrations/api';
-import { readCache, removeCache, writeCache } from '@/integrations/files/cache';
 import type { Song } from '@/models';
 import type { ProjectId, SongId } from '@/types/id';
+
+import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 
 export type SongsState = {
   status: 'loading' | 'ready' | 'error';
@@ -58,31 +59,31 @@ function notify(): void {
 
 function persistProject(projectId: ProjectId): void {
   const current = projectSongsState(projectId);
-  writeCache(projectCache(projectId), {
+  writeCached(projectCache(projectId), {
     items: current.items,
     nextOffset: current.nextOffset,
-  });
+  } satisfies Stored);
 }
 
 export function hydrateProjectSongs(projectId: ProjectId): void {
-  const stored = readCache<Stored>(projectCache(projectId));
-  if (!stored || !Array.isArray(stored.items)) return;
+  const stored = readCached<Stored>(projectCache(projectId), CACHE_TTL.projectSongs);
+  if (!stored || !Array.isArray(stored.value.items)) return;
   projectStates.set(projectId, {
     status: 'ready',
-    items: stored.items,
-    nextOffset: stored.nextOffset,
+    items: stored.value.items,
+    nextOffset: stored.value.nextOffset,
     error: null,
   });
   notify();
 }
 
 export function hydrateLibrarySongs(): void {
-  const stored = readCache<Stored>(libraryCache);
-  if (!stored || !Array.isArray(stored.items)) return;
+  const stored = readCached<Stored>(libraryCache, CACHE_TTL.librarySongs);
+  if (!stored || !Array.isArray(stored.value.items)) return;
   library = {
     status: 'ready',
-    items: stored.items,
-    nextOffset: stored.nextOffset,
+    items: stored.value.items,
+    nextOffset: stored.value.nextOffset,
     error: null,
   };
   notify();
@@ -91,10 +92,13 @@ export function hydrateLibrarySongs(): void {
 export async function loadProjectSongs(projectId: ProjectId, force = false): Promise<void> {
   const existing = projectInFlight.get(projectId);
   if (existing) return existing;
+  if (projectSongsState(projectId).status !== 'ready') hydrateProjectSongs(projectId);
+  if (!force && readCached(projectCache(projectId), CACHE_TTL.projectSongs)?.fresh) return;
   const current = projectSongsState(projectId);
-  if (!force && current.status === 'ready') return;
-  projectStates.set(projectId, { ...current, status: 'loading', error: null });
-  notify();
+  if (current.items.length === 0) {
+    projectStates.set(projectId, { ...current, status: 'loading', error: null });
+    notify();
+  }
   const request = listProjectSongs(requireToken(), projectId)
     .then((page) => {
       projectStates.set(projectId, {
@@ -109,7 +113,7 @@ export async function loadProjectSongs(projectId: ProjectId, force = false): Pro
     .catch((error: unknown) => {
       projectStates.set(projectId, {
         ...projectSongsState(projectId),
-        status: 'error',
+        status: projectSongsState(projectId).items.length > 0 ? 'ready' : 'error',
         error,
       });
       notify();
@@ -122,9 +126,11 @@ export async function loadProjectSongs(projectId: ProjectId, force = false): Pro
 
 export async function loadLibrarySongs(force = false): Promise<void> {
   if (libraryInFlight) return libraryInFlight;
-  if (!force && library.status === 'ready') return;
-  library = { ...library, status: 'loading', error: null };
-  notify();
+  if (!force && readCached(libraryCache, CACHE_TTL.librarySongs)?.fresh) return;
+  if (library.items.length === 0) {
+    library = { ...library, status: 'loading', error: null };
+    notify();
+  }
   const request = listLibrarySongs(requireToken())
     .then((page) => {
       library = {
@@ -133,11 +139,18 @@ export async function loadLibrarySongs(force = false): Promise<void> {
         nextOffset: page.nextOffset,
         error: null,
       };
-      writeCache(libraryCache, { items: library.items, nextOffset: library.nextOffset });
+      writeCached(libraryCache, {
+        items: library.items,
+        nextOffset: library.nextOffset,
+      } satisfies Stored);
       notify();
     })
     .catch((error: unknown) => {
-      library = { ...library, status: 'error', error };
+      library = {
+        ...library,
+        status: library.items.length > 0 ? 'ready' : 'error',
+        error,
+      };
       notify();
       throw error;
     })
@@ -150,15 +163,15 @@ export async function loadLibrarySongs(force = false): Promise<void> {
 
 function forgetProjectSongs(projectId: string): void {
   projectStates.delete(projectId);
-  removeCache(projectCache(projectId));
+  dropCached(projectCache(projectId));
   notify();
 }
 
 export function clearSongs(): void {
-  for (const projectId of projectStates.keys()) removeCache(projectCache(projectId));
+  for (const projectId of projectStates.keys()) dropCached(projectCache(projectId));
   projectStates.clear();
   library = EMPTY;
-  removeCache(libraryCache);
+  dropCached(libraryCache);
   notify();
 }
 

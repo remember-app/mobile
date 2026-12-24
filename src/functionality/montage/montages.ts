@@ -9,9 +9,10 @@ import {
   listMontageTemplates as apiTemplates,
 } from '@/integrations/api';
 import type { MontageCreateRequest, MontagePreviewResponse } from '@/integrations/api/contract';
-import { readCache, removeCache, writeCache } from '@/integrations/files/cache';
 import type { Montage, MontagePreferenceCatalog, MontageTemplate } from '@/models';
 import type { MontageId, ProjectId } from '@/types/id';
+
+import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 
 export type MontagesState = {
   status: 'loading' | 'ready' | 'error';
@@ -33,13 +34,14 @@ const EMPTY: MontagesState = {
 };
 
 const states = new Map<ProjectId, MontagesState>();
-const templates = new Map<ProjectId, MontageTemplate[]>();
 const inFlight = new Map<ProjectId, Promise<void>>();
 const pollers = new Map<ProjectId, { count: number; timer: ReturnType<typeof setInterval> }>();
 const listeners = new Set<() => void>();
 const POLL_MS = 3000;
 
 const cacheName = (projectId: ProjectId) => `montages-${projectId}`;
+const templatesCache = (projectId: ProjectId) => `montage-templates-${projectId}`;
+const preferencesCache = (projectId: ProjectId) => `montage-preferences-${projectId}`;
 
 export const montagesState = (projectId: ProjectId | undefined): MontagesState =>
   projectId ? (states.get(projectId) ?? EMPTY) : EMPTY;
@@ -62,19 +64,19 @@ function revive(montage: Montage): Montage {
 
 function persist(projectId: ProjectId): void {
   const current = montagesState(projectId);
-  writeCache(cacheName(projectId), {
+  writeCached(cacheName(projectId), {
     items: current.items,
     nextOffset: current.nextOffset,
-  });
+  } satisfies Stored);
 }
 
 export function hydrateMontages(projectId: ProjectId): void {
-  const stored = readCache<Stored>(cacheName(projectId));
-  if (!stored || !Array.isArray(stored.items)) return;
+  const stored = readCached<Stored>(cacheName(projectId), CACHE_TTL.montages);
+  if (!stored || !Array.isArray(stored.value.items)) return;
   emit(projectId, {
     status: 'ready',
-    items: stored.items.map(revive),
-    nextOffset: stored.nextOffset,
+    items: stored.value.items.map(revive),
+    nextOffset: stored.value.nextOffset,
     error: null,
   });
 }
@@ -82,9 +84,10 @@ export function hydrateMontages(projectId: ProjectId): void {
 export async function loadMontages(projectId: ProjectId, force = false): Promise<void> {
   const existing = inFlight.get(projectId);
   if (existing) return existing;
+  if (montagesState(projectId).status !== 'ready') hydrateMontages(projectId);
+  if (!force && readCached(cacheName(projectId), CACHE_TTL.montages)?.fresh) return;
   const current = montagesState(projectId);
-  if (!force && current.status === 'ready') return;
-  emit(projectId, { ...current, status: 'loading', error: null });
+  if (current.items.length === 0) emit(projectId, { ...current, status: 'loading', error: null });
   const request = apiList(requireToken(), projectId)
     .then((page) => {
       emit(projectId, {
@@ -96,7 +99,11 @@ export async function loadMontages(projectId: ProjectId, force = false): Promise
       persist(projectId);
     })
     .catch((error: unknown) => {
-      emit(projectId, { ...montagesState(projectId), status: 'error', error });
+      emit(projectId, {
+        ...montagesState(projectId),
+        status: montagesState(projectId).items.length > 0 ? 'ready' : 'error',
+        error,
+      });
       throw error;
     })
     .finally(() => inFlight.delete(projectId));
@@ -144,17 +151,37 @@ export async function createMontage(
 }
 
 export async function loadMontageTemplates(projectId: ProjectId): Promise<MontageTemplate[]> {
-  const cached = templates.get(projectId);
-  if (cached) return cached;
+  const key = templatesCache(projectId);
+  const cached = readCached<MontageTemplate[]>(key, CACHE_TTL.montageTemplates);
+  if (cached) {
+    if (!cached.fresh) {
+      void apiTemplates(requireToken(), projectId)
+        .then((items) => writeCached(key, items))
+        .catch(() => undefined);
+    }
+    return cached.value;
+  }
   const items = await apiTemplates(requireToken(), projectId);
-  templates.set(projectId, items);
+  writeCached(key, items);
   return items;
 }
 
 export async function loadMontagePreferences(
   projectId: ProjectId,
 ): Promise<MontagePreferenceCatalog> {
-  return apiPreferences(requireToken(), projectId);
+  const key = preferencesCache(projectId);
+  const cached = readCached<MontagePreferenceCatalog>(key, CACHE_TTL.montagePreferences);
+  if (cached) {
+    if (!cached.fresh) {
+      void apiPreferences(requireToken(), projectId)
+        .then((items) => writeCached(key, items))
+        .catch(() => undefined);
+    }
+    return cached.value;
+  }
+  const items = await apiPreferences(requireToken(), projectId);
+  writeCached(key, items);
+  return items;
 }
 
 export function previewMontage(
@@ -180,17 +207,21 @@ function forgetMontages(projectId: string): void {
   if (poller) clearInterval(poller.timer);
   pollers.delete(projectId as ProjectId);
   states.delete(projectId);
-  templates.delete(projectId as ProjectId);
-  removeCache(cacheName(projectId));
+  dropCached(cacheName(projectId));
+  dropCached(templatesCache(projectId as ProjectId));
+  dropCached(preferencesCache(projectId as ProjectId));
   for (const listener of listeners) listener();
 }
 
 export function clearMontages(): void {
   for (const poller of pollers.values()) clearInterval(poller.timer);
   pollers.clear();
-  for (const projectId of states.keys()) removeCache(cacheName(projectId));
+  for (const projectId of states.keys()) {
+    dropCached(cacheName(projectId));
+    dropCached(templatesCache(projectId));
+    dropCached(preferencesCache(projectId));
+  }
   states.clear();
-  templates.clear();
   for (const listener of listeners) listener();
 }
 

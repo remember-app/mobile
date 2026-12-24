@@ -20,7 +20,7 @@ export async function shareProjectConsumables(
   if (!token) throw new Error('not signed in');
   await apiShareConsumables(token, projectId, share);
   // Обновление сведений идёт следом: ответ сервера уже принят, ждать его нечего.
-  void Promise.allSettled([refreshSession(), loadProjects(true), loadMembers(projectId, true)]);
+  void Promise.allSettled([refreshSession(true), loadProjects(true), loadMembers(projectId, true)]);
 }
 
 export async function releaseProjectConsumables(
@@ -30,6 +30,10 @@ export async function releaseProjectConsumables(
   const token = currentToken();
   if (!token) throw new Error('not signed in');
   const released = await apiReleaseProject(token, projectId, release);
-  await Promise.allSettled([refreshSession(), loadProjects(true), loadMembers(projectId, true)]);
+  await Promise.allSettled([
+    refreshSession(true),
+    loadProjects(true),
+    loadMembers(projectId, true),
+  ]);
   return released;
 }

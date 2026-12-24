@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import {
   loadMembers,
   loadProjects,
+  refreshSession,
   releaseProjectConsumables,
   shareProjectConsumables,
 } from '@/functionality';
@@ -52,7 +53,7 @@ export default function ProjectInfoScreen() {
 
   useEffect(() => {
     void loadProjects();
-    void loadMembers(projectId);
+    void loadMembers(projectId).catch(() => undefined);
   }, [projectId]);
 
   if (!project) {
@@ -122,6 +123,13 @@ export default function ProjectInfoScreen() {
     <View style={styles.root}>
       <Board
         body={player.song ? [pageBody, styles.bodyLifted] : pageBody}
+        refresh={() =>
+          Promise.allSettled([
+            refreshSession(true),
+            loadProjects(true),
+            loadMembers(projectId, true),
+          ])
+        }
         bar={
           <BackBar
             title={project.title}

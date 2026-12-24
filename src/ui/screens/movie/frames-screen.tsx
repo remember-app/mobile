@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadGallery, loadLabels, loadMembers, loadMovies } from '@/functionality';
 import { isDuplicatesLabel, montageItems } from '@/models';
 import type { ProjectId } from '@/types/id';
-import { filterItems } from '@/ui/components/gallery/gallery-filters';
+import { filterItems, orderItems } from '@/ui/components/gallery/gallery-filters';
 import { useGalleryFilters } from '@/ui/components/gallery/use-gallery-filters';
 import { GalleryScreen, useGalleryScreen } from '@/ui/components/media/gallery-screen';
 import { useMediaInfo } from '@/ui/components/media/info/media-info';
@@ -34,7 +34,7 @@ export default function MovieFramesScreen() {
   const { filters, setFilters } = useGalleryFilters();
 
   useEffect(() => {
-    void loadMovies(projectId);
+    void loadMovies(projectId).catch(() => undefined);
     void loadGallery(projectId);
     void loadLabels(projectId).catch(() => undefined);
     void loadMembers(projectId).catch(() => undefined);
@@ -48,9 +48,12 @@ export default function MovieFramesScreen() {
   const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
   const items = useMemo(
     () =>
-      movie?.montage
-        ? filterItems(montageItems(movie.montage, gallery.items), filters, duplicatesLabelId)
-        : [],
+      orderItems(
+        movie?.montage
+          ? filterItems(montageItems(movie.montage, gallery.items), filters, duplicatesLabelId)
+          : [],
+        filters.sort,
+      ),
     [duplicatesLabelId, filters, gallery.items, movie],
   );
 
@@ -69,8 +72,16 @@ export default function MovieFramesScreen() {
 
   const bar = <BackBar title={t('montage.movie.framesTitle')} />;
 
+  const refresh = () =>
+    Promise.allSettled([
+      loadMovies(projectId, true),
+      loadGallery(projectId, true),
+      loadLabels(projectId, true),
+      loadMembers(projectId, true),
+    ]);
+
   if (photos.length === 0) {
-    return <Board bar={bar} />;
+    return <Board bar={bar} refresh={refresh} />;
   }
 
   return (
@@ -82,6 +93,7 @@ export default function MovieFramesScreen() {
       onClose={galleryScreen.onClose}
       onIndex={galleryScreen.onIndex}
       measureRef={galleryScreen.measureTile}
+      refresh={refresh}
       selection={selection}
       info={mediaInfo}
       hud={{

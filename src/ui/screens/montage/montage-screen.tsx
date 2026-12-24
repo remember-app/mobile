@@ -69,11 +69,11 @@ export default function MontageScreen() {
 
   useEffect(() => {
     void loadProjects();
-    void loadMontages(projectId);
-    void loadMovies(projectId);
+    void loadMontages(projectId).catch(() => undefined);
+    void loadMovies(projectId).catch(() => undefined);
     void loadGallery(projectId);
-    void loadProjectSongs(projectId);
-    void loadLibrarySongs();
+    void loadProjectSongs(projectId).catch(() => undefined);
+    void loadLibrarySongs().catch(() => undefined);
   }, [projectId]);
 
   const movie =
@@ -118,9 +118,19 @@ export default function MontageScreen() {
     />
   );
 
+  const refresh = () =>
+    Promise.allSettled([
+      loadProjects(true),
+      loadMontages(projectId, true),
+      loadMovies(projectId, true),
+      loadGallery(projectId, true),
+      loadProjectSongs(projectId, true),
+      loadLibrarySongs(true),
+    ]);
+
   if (!montage) {
     return (
-      <Board bar={bar}>
+      <Board bar={bar} refresh={refresh}>
         {montages.status === 'ready' ? <Empty sign="dashed" title={t('montage.notFound')} /> : null}
       </Board>
     );
@@ -154,7 +164,7 @@ export default function MontageScreen() {
 
   return (
     <View style={styles.root}>
-      <Board bar={bar} body={{ paddingBottom: insets.bottom + 100 }}>
+      <Board bar={bar} body={{ paddingBottom: insets.bottom + 100 }} refresh={refresh}>
         <View style={[styles.poster, { backgroundColor: color.raise }]}>
           <MontageBackdrop frames={frames} seed={montage.id} cycling={!failed} />
           {failed ? (

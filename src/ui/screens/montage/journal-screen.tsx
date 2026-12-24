@@ -39,7 +39,7 @@ export default function JournalScreen() {
 
   useEffect(() => {
     void loadProjects();
-    void loadMontages(projectId);
+    void loadMontages(projectId).catch(() => undefined);
     void loadGallery(projectId);
   }, [projectId]);
 
@@ -53,9 +53,16 @@ export default function JournalScreen() {
     />
   );
 
+  const refresh = () =>
+    Promise.allSettled([
+      loadProjects(true),
+      loadMontages(projectId, true),
+      loadGallery(projectId, true),
+    ]);
+
   if (!montage) {
     return (
-      <Board bar={bar}>
+      <Board bar={bar} refresh={refresh}>
         {montages.status === 'ready' ? <Empty sign="dashed" title={t('montage.notFound')} /> : null}
       </Board>
     );
@@ -85,7 +92,7 @@ export default function JournalScreen() {
     });
 
   return (
-    <Board bar={bar} body={styles.body}>
+    <Board bar={bar} body={styles.body} refresh={refresh}>
       {MONTAGE_STAGES.map((stage) => {
         const state = stateOf(stage);
         const clickable =

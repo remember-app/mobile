@@ -3,10 +3,10 @@ import { useRouter } from 'expo-router';
 import { User } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, type ScrollViewInstance, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { loadMoreProjects, loadProjects } from '@/functionality';
+import { loadAvatar, loadMoreProjects, loadProjects } from '@/functionality';
 import type { ProjectCard as ProjectCardModel } from '@/models';
 import { ProjectCardSkeleton } from '@/ui/components/feedback/skeletons';
 import { ProjectCard } from '@/ui/components/project/project-card';
@@ -26,6 +26,9 @@ export default function HomeScreen() {
   const loading = state.status === 'loading' && cards.length === 0;
   const list = useRef<FlashListRef<ProjectCardModel>>(null);
   const anchored = useRef(false);
+  const previousCount = useRef(0);
+  // Пока список не встал вниз, держим его невидимым: иначе первый кадр мелькает сверху.
+  const [placed, setPlaced] = useState(false);
 
   useEffect(() => {
     void loadProjects();
@@ -34,13 +37,23 @@ export default function HomeScreen() {
   const refresh = async () => {
     setRefreshing(true);
     try {
-      await loadProjects(true);
+      await Promise.allSettled([loadProjects(true), loadAvatar(true)]);
     } finally {
       setRefreshing(false);
     }
   };
 
   useEffect(() => {
+    if (cards.length === 0) {
+      anchored.current = false;
+      previousCount.current = 0;
+      setPlaced(false);
+      return;
+    }
+    const before = previousCount.current;
+    previousCount.current = cards.length;
+    // Первое появление ставит список вниз сразу, без анимации; новые карточки — с прокруткой.
+    if (before === 0 || cards.length <= before) return;
     list.current?.scrollToEnd({ animated: true });
   }, [cards.length]);
 
@@ -68,10 +81,17 @@ export default function HomeScreen() {
           ref={list}
           data={cards}
           keyExtractor={(entry) => entry.id}
+          style={placed ? undefined : styles.hidden}
           onContentSizeChange={(_width, height) => {
             if (anchored.current || height <= 0) return;
             anchored.current = true;
-            list.current?.scrollToEnd({ animated: false });
+            // Родной scrollToEnd учитывает нижний отступ под кнопкой, список внутри — нет.
+            const scroll = list.current?.getNativeScrollRef() as
+              | ScrollViewInstance
+              | null
+              | undefined;
+            scroll?.scrollToEnd({ animated: false });
+            requestAnimationFrame(() => setPlaced(true));
           }}
           showsVerticalScrollIndicator={false}
           refreshControl={
@@ -106,7 +126,7 @@ export default function HomeScreen() {
         style={[styles.profile, { top: insets.top + space.s1 }]}
         onPress={() => router.navigate('/profile')}
       />
-      {cards.length > 0 ? (
+      {loading || cards.length > 0 ? (
         <ActionBar>
           <Button
             label={t('home.create')}
@@ -130,8 +150,12 @@ const styles = StyleSheet.create({
   },
   loading: {
     flex: 1,
+    justifyContent: 'flex-end',
     paddingHorizontal: space.s4,
     gap: space.s3,
+  },
+  hidden: {
+    opacity: 0,
   },
   newCard: {
     width: 360,

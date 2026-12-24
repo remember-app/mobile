@@ -79,6 +79,7 @@ export default function ContactsScreen() {
   return (
     <Board
       body={pageBody}
+      refresh={() => Promise.allSettled([loadContacts(true), loadSuggestions(true)])}
       bar={
         <BackBar
           title={t('contacts.title')}

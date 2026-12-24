@@ -57,6 +57,7 @@ export function useGalleryChrome({
     filterAnim.value = withTiming(filtering ? 1 : 0, { duration: 240 });
   }, [filterAnim, filtering]);
 
+  // offset — насколько список отведён от нижнего края: 0 у конца, растёт при прокрутке вверх.
   const onScroll = useCallback((offset: number) => {
     const current = Math.max(0, offset);
     setScrolled(current > SCROLL_THRESHOLD);

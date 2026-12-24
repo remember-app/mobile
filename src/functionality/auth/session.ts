@@ -14,6 +14,7 @@ import { clearCache } from '@/integrations/files/cache';
 import { readSecret, removeSecret, writeSecret } from '@/integrations/secure';
 import type { Account, Login } from '@/models';
 
+import { CACHE_TTL, readCached, writeCached } from '../cache';
 import { writeLastEmail } from '../settings/last-email';
 
 const TOKEN_KEY = 'session-token';
@@ -74,6 +75,7 @@ function withAccount(token: string, account: Account): SessionState {
 
 async function keep(token: string, account: Account): Promise<void> {
   emit(withAccount(token, account));
+  writeCached('session', account);
   await Promise.all([
     writeSecret(TOKEN_KEY, token),
     writeSecret(ACCOUNT_KEY, JSON.stringify(account)),
@@ -114,13 +116,19 @@ export async function restoreSession(): Promise<void> {
     return;
   }
   const account = keptAccount(raw);
-  if (account) emit(withAccount(token, account));
+  if (account) {
+    emit(withAccount(token, account));
+    if (!readCached('session', CACHE_TTL.session)?.fresh) {
+      void refreshSession().catch(() => undefined);
+    }
+    return;
+  }
   try {
     await keep(token, await getMe(token));
   } catch (error) {
     if (isApiError(error) && error.status === 401) {
       await forget();
-    } else if (!account) {
+    } else {
       emit({ status: 'signed-out' });
     }
   }
@@ -158,8 +166,9 @@ export async function signOut(): Promise<void> {
 
 let refreshing: Promise<void> | null = null;
 
-export function refreshSession(): Promise<void> {
+export function refreshSession(force = false): Promise<void> {
   if (refreshing) return refreshing;
+  if (!force && readCached('session', CACHE_TTL.session)?.fresh) return Promise.resolve();
   refreshing = fetchSession().finally(() => {
     refreshing = null;
   });

@@ -5,25 +5,34 @@ import {
   Clipboard,
   Coins,
   Database,
+  ExternalLink,
+  FileText,
   HardDrive,
+  Info,
   Languages,
   LogOut,
   Music,
   Palette,
+  Smartphone,
   Users,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { config } from '@/config';
 import {
+  appInfo,
   applyAvatar,
   buyStorage,
-  cacheUsage,
+  cachedCacheUsage,
+  DEV_REFRESH_MARK,
   deleteAccount,
   isUsernameShapeValid,
   loadAvatar,
   loadContacts,
   loadOwnSongs,
+  refreshCacheUsage,
+  refreshSession,
   setName as saveName,
   setUsername as saveUsername,
   setAccountLanguage,
@@ -31,6 +40,7 @@ import {
   uploadAvatar,
 } from '@/functionality';
 import { writeLanguage } from '@/functionality/settings/language';
+import { health } from '@/integrations/api';
 import { pickImage } from '@/integrations/media-library/pick-image';
 import type { Language } from '@/types/language';
 import { LinkBanner, useLinkImage } from '@/ui/components/common/link-image';
@@ -68,6 +78,22 @@ const THEME_LABELS = {
   dark: 'profile.themes.dark',
 } as const;
 
+const pad = (value: number): string => String(value).padStart(2, '0');
+
+const stamp = (value: Date): string =>
+  `${pad(value.getHours())}:${pad(value.getMinutes())} ${pad(value.getDate())}/${pad(value.getMonth() + 1)}/${value.getFullYear()}`;
+
+const contourOf = (baseUrl: string): 'prod' | 'test' | 'local' => {
+  try {
+    const host = new URL(baseUrl).hostname;
+    if (host === 'test-api.remember-app.fun') return 'test';
+    if (host === 'api.remember-app.fun') return 'prod';
+  } catch {
+    // нечитаемый адрес считаем локальным
+  }
+  return 'local';
+};
+
 export default function ProfileScreen() {
   const { t } = useTranslation();
   const router = useRouter();
@@ -89,7 +115,10 @@ export default function ProfileScreen() {
   const [failed, setFailed] = useState(false);
   const [name, setName] = useState(account?.name ?? '');
   const [username, setUsername] = useState(account?.username ?? '');
-  const [cacheBytes, setCacheBytes] = useState(0);
+  const [cacheBytes, setCacheBytes] = useState(() => cachedCacheUsage()?.total ?? 0);
+  const [versionOpen, setVersionOpen] = useState(false);
+  const [apiVersion, setApiVersion] = useState<string | null | undefined>(undefined);
+  const [, setVersionTick] = useState(0);
 
   useEffect(() => {
     void loadAvatar();
@@ -103,9 +132,43 @@ export default function ProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      setCacheBytes(cacheUsage().total);
+      let live = true;
+      const cached = cachedCacheUsage();
+      if (cached) setCacheBytes(cached.total);
+      void refreshCacheUsage().then((usage) => {
+        if (live) setCacheBytes(usage.total);
+      });
+      return () => {
+        live = false;
+      };
     }, []),
   );
+
+  useEffect(() => {
+    if (!versionOpen || !__DEV__) return;
+    type Entry = { name?: string };
+    type Observer = {
+      observe: (options: { type: string; buffered?: boolean }) => void;
+      disconnect: () => void;
+    };
+    type ObserverCtor = new (
+      callback: (list: { getEntries: () => readonly Entry[] }) => void,
+    ) => Observer;
+    const Ctor = (globalThis as { PerformanceObserver?: ObserverCtor }).PerformanceObserver;
+    if (!Ctor) return;
+    let observer: Observer;
+    try {
+      observer = new Ctor((list) => {
+        if (list.getEntries().some((entry) => entry.name === DEV_REFRESH_MARK)) {
+          setVersionTick((value) => value + 1);
+        }
+      });
+      observer.observe({ type: 'mark', buffered: true });
+    } catch {
+      return;
+    }
+    return () => observer.disconnect();
+  }, [versionOpen]);
 
   const choose = (next: Language) => {
     setLanguage(next);
@@ -157,11 +220,40 @@ export default function ProfileScreen() {
     await uploadAvatar(image.uri, image.fileName).catch(() => undefined);
   };
 
+  const info = appInfo();
+  const buildLabel = `${info.version ?? '—'} (${info.build ?? '—'})`;
+  const contour = contourOf(config.api.baseUrl);
+  const apiLabel = `${apiVersion ?? '—'} (${contour})`;
+  const lastUpdate = info.updatedAt;
+  const versionRows: { label: string; value: string }[] = [
+    { label: t('profile.versionBuild'), value: buildLabel },
+    { label: t('profile.versionApi'), value: apiLabel },
+    { label: t('profile.versionUpdated'), value: lastUpdate ? stamp(lastUpdate) : '—' },
+  ];
+  const privacyUrl = `${config.api.baseUrl.replace(/\/+$/, '')}/privacy`;
+  const openVersion = () => {
+    setApiVersion(undefined);
+    setVersionOpen(true);
+    void health()
+      .then((wire) => setApiVersion(wire.version))
+      .catch(() => setApiVersion(null));
+  };
+
   if (!account) return null;
 
   return (
     <Board
       body={pageBody}
+      refresh={async () => {
+        await Promise.allSettled([
+          refreshSession(true),
+          loadAvatar(true),
+          loadContacts(true),
+          loadOwnSongs(true),
+        ]);
+        const usage = await refreshCacheUsage(true);
+        setCacheBytes(usage.total);
+      }}
       bar={
         <BackBar
           title={t('profile.title')}
@@ -357,6 +449,81 @@ export default function ProfileScreen() {
         </View>
       </Card>
 
+      <Card style={styles.pad}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('profile.appVersion')}
+          onPress={openVersion}
+          style={styles.row}
+        >
+          <View style={styles.label}>
+            <Icon icon={Smartphone} size={18} color={color.muted} />
+            <Text role="row" numberOfLines={1} style={styles.labelText}>
+              {t('profile.appVersion')}
+            </Text>
+          </View>
+          <View style={styles.value}>
+            <Text role="rowPlain" tone="muted">
+              {buildLabel}
+            </Text>
+            <ChevronRight size={18} color={color.muted} />
+          </View>
+        </Pressable>
+        <Divider style={styles.fullDivider} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('profile.about')}
+          onPress={() => router.navigate('/about')}
+          style={styles.row}
+        >
+          <View style={styles.label}>
+            <Icon icon={Info} size={18} color={color.muted} />
+            <Text role="row" numberOfLines={1} style={styles.labelText}>
+              {t('profile.about')}
+            </Text>
+          </View>
+          <View style={styles.value}>
+            <ChevronRight size={18} color={color.muted} />
+          </View>
+        </Pressable>
+        <Divider style={styles.fullDivider} />
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={t('profile.privacy')}
+          onPress={() => void Linking.openURL(privacyUrl).catch(() => undefined)}
+          style={styles.row}
+        >
+          <View style={styles.label}>
+            <Icon icon={FileText} size={18} color={color.muted} />
+            <Text role="row" numberOfLines={1} style={styles.labelText}>
+              {t('profile.privacy')}
+            </Text>
+          </View>
+          <View style={styles.value}>
+            <ExternalLink size={18} color={color.muted} />
+          </View>
+        </Pressable>
+      </Card>
+
+      <BottomSheet visible={versionOpen} onClose={() => setVersionOpen(false)}>
+        <Text role="title">{t('profile.appVersion')}</Text>
+        <View style={styles.versionList}>
+          {versionRows.map((row, index) => (
+            <View key={row.label}>
+              {index === 0 ? null : <Divider />}
+              <View style={styles.versionRow}>
+                <Text role="bodySm" tone="muted" style={styles.versionLabel}>
+                  {row.label}
+                </Text>
+                <Text role="bodySm" style={styles.versionValue}>
+                  {row.value}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      </BottomSheet>
+
       <BottomSheet
         visible={editing}
         onClose={() => {
@@ -548,6 +715,24 @@ const useStyles = themed(() =>
     },
     settingsCard: {
       zIndex: 20,
+    },
+    versionList: {
+      gap: space.s1,
+    },
+    versionRow: {
+      minHeight: 44,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: space.s3,
+      paddingVertical: space.s2,
+    },
+    versionLabel: {
+      flexShrink: 0,
+    },
+    versionValue: {
+      flex: 1,
+      textAlign: 'right',
     },
   }),
 );

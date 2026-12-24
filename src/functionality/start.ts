@@ -65,7 +65,7 @@ export async function startApp(): Promise<void> {
     void registerUploadTask();
     void registerPush();
     void pump();
-    void loadProjects(true);
+    void loadProjects();
     void loadAvatar().catch(() => undefined);
   }
 }

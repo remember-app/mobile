@@ -369,10 +369,13 @@ export function keepLoaded(
   return task;
 }
 
-function sumFiles(directory: Directory): number {
+async function sumFiles(directory: Directory): Promise<number> {
   let bytes = 0;
-  for (const file of directory.list()) {
+  const entries = directory.list();
+  for (let index = 0; index < entries.length; index += 1) {
+    const file = entries[index];
     if (file instanceof File) bytes += file.size ?? 0;
+    if (index % TRIM_CHUNK === TRIM_CHUNK - 1) await yieldToUi();
   }
   return bytes;
 }
@@ -393,7 +396,7 @@ export function clearMediaGroup(group: string | null): void {
   for (const listener of cleared) listener();
 }
 
-export function mediaCacheUsage(): MediaUsage {
+export async function mediaCacheUsage(): Promise<MediaUsage> {
   const projects: { id: string; bytes: number }[] = [];
   const other = new Map<MediaScope, number>();
   let total = 0;
@@ -405,21 +408,23 @@ export function mediaCacheUsage(): MediaUsage {
   try {
     if (!root().exists) return { total, projects, other: [] };
     for (const entry of root().list()) {
+      await yieldToUi();
       if (!(entry instanceof Directory)) continue;
       if (entry.name === OTHER) {
         for (const child of entry.list()) {
+          await yieldToUi();
           if (child instanceof Directory) {
             const scope = SCOPES.includes(child.name as MediaScope)
               ? (child.name as MediaScope)
               : 'misc';
-            addOther(scope, sumFiles(child));
+            addOther(scope, await sumFiles(child));
           } else if (child instanceof File) {
             addOther('misc', child.size ?? 0);
           }
         }
         continue;
       }
-      const bytes = sumFiles(entry);
+      const bytes = await sumFiles(entry);
       if (bytes > 0) {
         projects.push({ id: entry.name, bytes });
         total += bytes;

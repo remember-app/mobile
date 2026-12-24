@@ -16,7 +16,7 @@ import { analyzeItems, previewAnalysis } from '@/integrations/api';
 import { isDuplicatesLabel } from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
 import { goBack } from '@/ui/back';
-import { filterItems } from '@/ui/components/gallery/gallery-filters';
+import { filterItems, orderItems } from '@/ui/components/gallery/gallery-filters';
 import { useGalleryFilters } from '@/ui/components/gallery/use-gallery-filters';
 import { GalleryScreen, useGalleryScreen } from '@/ui/components/media/gallery-screen';
 import { useMediaInfo } from '@/ui/components/media/info/media-info';
@@ -69,10 +69,13 @@ export default function AnalyzeScreen() {
   const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
   const items = useMemo(
     () =>
-      filterItems(
-        gallery.items.filter((item) => item.analysis === null),
-        filters,
-        duplicatesLabelId,
+      orderItems(
+        filterItems(
+          gallery.items.filter((item) => item.analysis === null),
+          filters,
+          duplicatesLabelId,
+        ),
+        filters.sort,
       ),
     [duplicatesLabelId, filters, gallery.items],
   );
@@ -121,7 +124,7 @@ export default function AnalyzeScreen() {
     setBusy(true);
     try {
       await analyzeItems(token, projectId, ids());
-      await refreshSession().catch(() => undefined);
+      await refreshSession(true).catch(() => undefined);
       router.replace({
         pathname: '/project/[id]/analysis-jobs',
         params: { id: projectId },
@@ -168,6 +171,14 @@ export default function AnalyzeScreen() {
       onClose={galleryScreen.onClose}
       onIndex={galleryScreen.onIndex}
       measureRef={galleryScreen.measureTile}
+      refresh={() =>
+        Promise.allSettled([
+          loadLabels(projectId, true),
+          loadMembers(projectId, true),
+          refreshGalleryAll(projectId, true),
+          refreshSession(true),
+        ])
+      }
       onSelect={selectPhoto}
       selection={selection}
       info={mediaInfo}

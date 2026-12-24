@@ -10,44 +10,32 @@ import { loadMembers } from '@/functionality/project/members';
 import { loadProjects } from '@/functionality/project/projects';
 import { loadOwnSongs } from '@/functionality/song/mine';
 import { loadLibrarySongs, loadProjectSongs } from '@/functionality/song/songs';
+import { hydrateProject } from '@/functionality/start';
 import type { ProjectId } from '@/types/id';
 
-const MINUTE = 60_000;
-const lastRun = new Map<string, number>();
-const running = new Set<string>();
+const quiet = (run: () => Promise<unknown>) => void run().catch(() => undefined);
 
-function once(key: string, run: () => Promise<unknown>): void {
-  const now = Date.now();
-  if (running.has(key) || now - (lastRun.get(key) ?? 0) < MINUTE) return;
-  running.add(key);
-  void run()
-    .catch(() => undefined)
-    .finally(() => {
-      lastRun.set(key, Date.now());
-      running.delete(key);
-    });
-}
-
+/** Экран открыт: показать кеш и обновить в фоне то, что просрочено. */
 export function refreshScreen(pathname: string): void {
-  once('session', () => refreshSession());
+  quiet(() => refreshSession());
 
   if (pathname === '/' || pathname === '/home' || pathname === '/create') {
-    once('projects', () => loadProjects(true));
-    once('avatar', () => loadAvatar());
+    quiet(() => loadProjects());
+    quiet(() => loadAvatar());
   }
   if (pathname === '/create' || pathname.startsWith('/contacts')) {
-    once('contacts', () => loadContacts(true));
+    quiet(() => loadContacts());
   }
   if (pathname.startsWith('/profile')) {
-    once('avatar', () => loadAvatar());
-    once('contacts', () => loadContacts(true));
-    once('own-songs', () => loadOwnSongs());
+    quiet(() => loadAvatar());
+    quiet(() => loadContacts());
+    quiet(() => loadOwnSongs());
   }
   if (pathname === '/songs') {
-    once('own-songs', () => loadOwnSongs());
+    quiet(() => loadOwnSongs());
   }
   if (pathname.endsWith('/new-montage')) {
-    once('library-songs', () => loadLibrarySongs());
+    quiet(() => loadLibrarySongs());
   }
   if (!pathname.startsWith('/project/')) return;
 
@@ -55,13 +43,14 @@ export function refreshScreen(pathname: string): void {
   if (!projectId) return;
   const id = projectId as ProjectId;
 
-  once('projects', () => loadProjects(true));
-  once('avatar', () => loadAvatar());
-  once(`gallery:${id}`, () => loadGallery(id, true));
-  once(`labels:${id}`, () => loadLabels(id));
-  once(`members:${id}`, () => loadMembers(id, true));
-  once(`montages:${id}`, () => loadMontages(id, true));
-  once(`movies:${id}`, () => loadMovies(id, true));
-  once(`songs:${id}`, () => loadProjectSongs(id));
-  once(`analysis:${id}`, () => loadAnalysisJobs(id));
+  hydrateProject(id);
+  quiet(() => loadProjects());
+  quiet(() => loadAvatar());
+  quiet(() => loadGallery(id));
+  quiet(() => loadLabels(id));
+  quiet(() => loadMembers(id));
+  quiet(() => loadMontages(id));
+  quiet(() => loadMovies(id));
+  quiet(() => loadProjectSongs(id));
+  quiet(() => loadAnalysisJobs(id));
 }

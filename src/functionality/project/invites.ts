@@ -8,6 +8,8 @@ import {
 } from '@/integrations/api';
 import type { AppInvite, JoinResult, ProjectInvite, Role } from '@/models';
 import type { ProjectId } from '@/types/id';
+
+import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 import { upsertProjectCard } from './projects';
 
 export type InviteState = {
@@ -18,6 +20,7 @@ export type InviteState = {
 
 const EMPTY: InviteState = { status: 'idle', invite: null, error: null };
 const states = new Map<ProjectId, InviteState>();
+const cacheName = (projectId: ProjectId) => `invite-${projectId}`;
 
 let pending: string | null = null;
 
@@ -49,18 +52,36 @@ function emit(projectId: ProjectId, next: InviteState): void {
 }
 
 export function clearInvites(): void {
+  for (const projectId of states.keys()) dropCached(cacheName(projectId));
   states.clear();
   for (const listener of listeners) listener();
 }
 
-export async function loadInvite(projectId: ProjectId): Promise<ProjectInvite> {
-  emit(projectId, { ...inviteState(projectId), status: 'loading', error: null });
+export function hydrateInvite(projectId: ProjectId): void {
+  const stored = readCached<ProjectInvite>(cacheName(projectId), CACHE_TTL.invite);
+  if (!stored) return;
+  emit(projectId, { status: 'ready', invite: stored.value, error: null });
+}
+
+export async function loadInvite(projectId: ProjectId, force = false): Promise<ProjectInvite> {
+  if (inviteState(projectId).status === 'idle') hydrateInvite(projectId);
+  const cached = readCached<ProjectInvite>(cacheName(projectId), CACHE_TTL.invite);
+  if (cached && !force && cached.fresh) return cached.value;
+  if (inviteState(projectId).status !== 'ready') {
+    emit(projectId, { ...inviteState(projectId), status: 'loading', error: null });
+  }
   try {
     const invite = await getProjectInvite(requireToken(), projectId);
     emit(projectId, { status: 'ready', invite, error: null });
+    writeCached(cacheName(projectId), invite);
     return invite;
   } catch (error) {
-    emit(projectId, { ...inviteState(projectId), status: 'error', error });
+    const keep = inviteState(projectId).invite;
+    emit(projectId, {
+      ...inviteState(projectId),
+      status: keep ? 'ready' : 'error',
+      error,
+    });
     throw error;
   }
 }
@@ -73,6 +94,7 @@ export async function rotateInvite(
   try {
     const invite = await rotateProjectInvite(requireToken(), projectId, input);
     emit(projectId, { status: 'ready', invite, error: null });
+    writeCached(cacheName(projectId), invite);
     return invite;
   } catch (error) {
     emit(projectId, { ...inviteState(projectId), status: 'error', error });
@@ -93,7 +115,7 @@ export async function checkInvite(inviteToken: string): Promise<void> {
 export async function acceptInvite(inviteToken: string): Promise<JoinResult> {
   const result = await apiAcceptInvite(requireToken(), inviteToken);
   if ('project' in result) upsertProjectCard(result.project);
-  else await refreshSession();
+  else await refreshSession(true);
   return result;
 }
 

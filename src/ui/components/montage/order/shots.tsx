@@ -14,6 +14,7 @@ export function ShotsPage({
   onRequire,
   onScroll,
   onLoadOlder,
+  olderAt,
   width,
   height,
   top,
@@ -27,6 +28,7 @@ export function ShotsPage({
   onRequire: (index: number) => void;
   onScroll?: (offset: number) => void;
   onLoadOlder?: () => void;
+  olderAt?: 'start' | 'end';
   width: number;
   height: number;
   top: number;
@@ -42,6 +44,7 @@ export function ShotsPage({
         onRequire={onRequire}
         onScroll={onScroll}
         onLoadOlder={onLoadOlder}
+        olderAt={olderAt}
         padding={{ top: top + space.s2, bottom }}
         blankIndex={blankIndex}
         measureRef={measureRef}

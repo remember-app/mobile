@@ -5,8 +5,9 @@ import {
   updateProject as apiUpdateProject,
   listProjects,
 } from '@/integrations/api';
-import { readCache, removeCache, writeCache } from '@/integrations/files/cache';
 import type { Contribution, Project, ProjectCard } from '@/models';
+
+import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 
 const CACHE = 'projects';
 
@@ -64,23 +65,24 @@ function revive(card: ProjectCard): ProjectCard {
 }
 
 function persist(): void {
-  writeCache(CACHE, { cards: state.cards, nextOffset: state.nextOffset });
+  writeCached(CACHE, { cards: state.cards, nextOffset: state.nextOffset } satisfies Stored);
 }
 
 export function hydrateProjects(): void {
-  const stored = readCache<Stored>(CACHE);
-  if (!stored || !Array.isArray(stored.cards)) return;
-  emit({
-    status: 'ready',
-    cards: stored.cards.map(revive),
-    nextOffset: stored.nextOffset,
-    error: null,
-  });
+  const stored = readCached<Stored>(CACHE, CACHE_TTL.projects);
+  if (stored && Array.isArray(stored.value.cards)) {
+    emit({
+      status: 'ready',
+      cards: stored.value.cards.map(revive),
+      nextOffset: stored.value.nextOffset,
+      error: null,
+    });
+  }
 }
 
 export function clearProjects(): void {
   emit({ status: 'loading', cards: [], nextOffset: null, error: null });
-  removeCache(CACHE);
+  dropCached(CACHE);
 }
 
 export function projectById(id: string): ProjectCard | undefined {
@@ -146,7 +148,7 @@ export function setProjectContribution(id: string, contribution: Contribution): 
 
 export async function loadProjects(force = false): Promise<void> {
   if (inFlight) return inFlight;
-  if (!force && state.status === 'ready') return;
+  if (!force && readCached(CACHE, CACHE_TTL.projects)?.fresh) return;
   const token = currentToken();
   if (!token) {
     emit({ status: 'error', cards: [], nextOffset: null, error: new Error('not signed in') });

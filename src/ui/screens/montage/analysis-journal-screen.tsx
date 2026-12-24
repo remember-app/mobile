@@ -29,7 +29,7 @@ export default function AnalysisJournalScreen() {
   useMontagePolling(projectId, running);
 
   useEffect(() => {
-    void loadMontages(projectId);
+    void loadMontages(projectId).catch(() => undefined);
     void loadGallery(projectId);
   }, [projectId]);
 
@@ -49,7 +49,13 @@ export default function AnalysisJournalScreen() {
 
   return (
     <View style={styles.root}>
-      <Board bar={<BackBar title={t('montage.journal.analysis')} />} body={pageBody}>
+      <Board
+        bar={<BackBar title={t('montage.journal.analysis')} />}
+        body={pageBody}
+        refresh={() =>
+          Promise.allSettled([loadMontages(projectId, true), loadGallery(projectId, true)])
+        }
+      >
         {items.length === 0
           ? null
           : items.map((item, at) => {

@@ -144,8 +144,8 @@ export default function ProjectScreen() {
     void loadGallery(projectId);
     void loadLabels(projectId).catch(() => undefined);
     void loadMembers(projectId).catch(() => undefined);
-    void loadMontages(projectId, true).catch(() => undefined);
-    void loadMovies(projectId, true).catch(() => undefined);
+    void loadMontages(projectId).catch(() => undefined);
+    void loadMovies(projectId).catch(() => undefined);
     return onUploaded(async (upload, project) => {
       if (project !== projectId || upload.itemId === null) return;
       await loadItem(projectId, upload.itemId);
@@ -326,7 +326,7 @@ export default function ProjectScreen() {
       entries.push({ at: itemDate(item).getTime(), photo: filePhoto(item) });
     }
     return entries
-      .sort((left, right) => (filters.sort === 'new' ? right.at - left.at : left.at - right.at))
+      .sort((left, right) => (filters.sort === 'new' ? left.at - right.at : right.at - left.at))
       .map((entry) => entry.photo);
   }, [
     filters,
@@ -606,6 +606,16 @@ export default function ProjectScreen() {
             else selection.deselect(photo.id);
           }}
           onLoadMore={() => void loadMoreGallery(projectId)}
+          refresh={() =>
+            Promise.allSettled([
+              loadProjects(true),
+              loadGallery(projectId, true),
+              loadLabels(projectId, true),
+              loadMembers(projectId, true),
+              loadMontages(projectId, true),
+              loadMovies(projectId, true),
+            ])
+          }
           padding={{ top: edge, bottom }}
           selection={selection}
           hud={{

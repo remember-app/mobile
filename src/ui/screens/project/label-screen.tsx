@@ -9,7 +9,7 @@ import type { LabelId, ProjectId } from '@/types/id';
 import { goBack } from '@/ui/back';
 import { LabelMark } from '@/ui/components/common/label';
 import { LoadError } from '@/ui/components/feedback/load-error';
-import { filterItems } from '@/ui/components/gallery/gallery-filters';
+import { filterItems, orderItems } from '@/ui/components/gallery/gallery-filters';
 import { useGalleryFilters } from '@/ui/components/gallery/use-gallery-filters';
 import { GalleryScreen, useGalleryScreen } from '@/ui/components/media/gallery-screen';
 import { useMediaInfo } from '@/ui/components/media/info/media-info';
@@ -42,7 +42,7 @@ export default function LabelScreen() {
   const { filters, setFilters } = useGalleryFilters();
 
   useEffect(() => {
-    void loadLabels(projectId);
+    void loadLabels(projectId).catch(() => undefined);
     // Метка может стоять на кадрах с любой страницы, а не только на первых пятидесяти.
     void refreshGalleryAll(projectId).catch(() => undefined);
     void loadMembers(projectId).catch(() => undefined);
@@ -50,7 +50,7 @@ export default function LabelScreen() {
 
   const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
   const filtered = useMemo(
-    () => filterItems(gallery.items, filters, duplicatesLabelId),
+    () => orderItems(filterItems(gallery.items, filters, duplicatesLabelId), filters.sort),
     [duplicatesLabelId, filters, gallery.items],
   );
   const media = useGalleryMedia(filtered);
@@ -85,6 +85,13 @@ export default function LabelScreen() {
         onClose={galleryScreen.close}
         onIndex={galleryScreen.onIndex}
         measureRef={galleryScreen.measureTile}
+        refresh={() =>
+          Promise.allSettled([
+            loadLabels(projectId, true),
+            loadMembers(projectId, true),
+            refreshGalleryAll(projectId, true),
+          ])
+        }
         selection={selection}
         hud={{
           showWhenEmpty: true,

@@ -32,8 +32,8 @@ export default function MoviesScreen() {
 
   useEffect(() => {
     void loadProjects();
-    void loadMontages(projectId, true).catch(() => undefined);
-    void loadMovies(projectId, true).catch(() => undefined);
+    void loadMontages(projectId).catch(() => undefined);
+    void loadMovies(projectId).catch(() => undefined);
   }, [projectId]);
 
   const create = () =>
@@ -43,6 +43,13 @@ export default function MoviesScreen() {
   return (
     <View style={styles.root}>
       <Board
+        refresh={() =>
+          Promise.allSettled([
+            loadProjects(true),
+            loadMontages(projectId, true),
+            loadMovies(projectId, true),
+          ])
+        }
         bar={
           <BackBar
             tight

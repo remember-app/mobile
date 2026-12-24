@@ -192,6 +192,7 @@ export default function SongsScreen() {
     <View style={styles.root}>
       <Board
         body={player.song ? [pageBody, styles.bodyLifted] : pageBody}
+        refresh={() => loadOwnSongs(true).catch(() => undefined)}
         bar={
           <BackBar
             title={t('songs.title')}

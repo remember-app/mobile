@@ -6,9 +6,10 @@ import {
   setMemberRole as apiSetMemberRole,
   listMembers,
 } from '@/integrations/api';
-import { readCache, removeCache, writeCache } from '@/integrations/files/cache';
 import type { Contribution, Member, Role } from '@/models';
 import type { ProjectId, UserId } from '@/types/id';
+
+import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 import { adjustProjectCounts, onProjectDeleted, setProjectContribution } from './projects';
 
 export type MembersState = {
@@ -53,7 +54,10 @@ function emit(projectId: ProjectId, next: MembersState): void {
 
 function persist(projectId: ProjectId): void {
   const current = membersState(projectId);
-  writeCache(cacheName(projectId), { members: current.members, nextOffset: current.nextOffset });
+  writeCached(cacheName(projectId), {
+    members: current.members,
+    nextOffset: current.nextOffset,
+  } satisfies Stored);
 }
 
 function order(members: Member[]): Member[] {
@@ -64,15 +68,15 @@ function order(members: Member[]): Member[] {
 }
 
 export function hydrateMembers(projectId: ProjectId): void {
-  const stored = readCache<Stored>(cacheName(projectId));
-  if (!stored || !Array.isArray(stored.members)) return;
+  const stored = readCached<Stored>(cacheName(projectId), CACHE_TTL.members);
+  if (!stored || !Array.isArray(stored.value.members)) return;
   emit(projectId, {
     status: 'ready',
-    members: stored.members.map((member) => ({
+    members: stored.value.members.map((member) => ({
       ...member,
       joinedAt: new Date(member.joinedAt),
     })),
-    nextOffset: stored.nextOffset,
+    nextOffset: stored.value.nextOffset,
     error: null,
   });
 }
@@ -84,7 +88,7 @@ export function clearMembers(): void {
 
 export function forgetMembers(projectId: ProjectId): void {
   states.delete(projectId);
-  removeCache(cacheName(projectId));
+  dropCached(cacheName(projectId));
   for (const listener of listeners) listener();
 }
 
@@ -100,7 +104,8 @@ export function myMembership(projectId: ProjectId): Member | undefined {
 export async function loadMembers(projectId: ProjectId, force = false): Promise<void> {
   const running = inFlight.get(projectId);
   if (running) return running;
-  if (!force && membersState(projectId).status === 'ready') return;
+  if (membersState(projectId).status !== 'ready') hydrateMembers(projectId);
+  if (!force && readCached(cacheName(projectId), CACHE_TTL.members)?.fresh) return;
   const run = (async () => {
     try {
       const page = await listMembers(requireToken(), projectId);

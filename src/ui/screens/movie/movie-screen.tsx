@@ -64,14 +64,17 @@ export default function MovieScreen() {
   const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
-    void loadMovies(projectId, true).catch(() => undefined);
+    void loadMovies(projectId).catch(() => undefined);
     void loadMembers(projectId);
     void loadGallery(projectId).catch(() => undefined);
   }, [projectId, movieId]);
 
   if (!movie) {
     return (
-      <Board bar={<BackBar title={t('montage.movie.title')} />}>
+      <Board
+        bar={<BackBar title={t('montage.movie.title')} />}
+        refresh={() => loadMovies(projectId, true).catch(() => undefined)}
+      >
         {movies.status === 'error' ? (
           <LoadError onRetry={() => void loadMovies(projectId, true)} />
         ) : movies.status === 'ready' ? (
@@ -150,6 +153,9 @@ export default function MovieScreen() {
   return (
     <View style={styles.root}>
       <Board
+        refresh={() =>
+          Promise.allSettled([loadMovies(projectId, true), loadGallery(projectId, true)])
+        }
         bar={
           <BackBar
             title={movie.name}

@@ -6,9 +6,10 @@ import {
   renameContact as apiRenameContact,
   listContacts,
 } from '@/integrations/api';
-import { readCache, writeCache } from '@/integrations/files/cache';
 import { type Contact, displayName, type PublicUser } from '@/models';
 import type { UserId } from '@/types/id';
+
+import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 
 const CACHE = 'contacts-v2';
 
@@ -48,7 +49,7 @@ function emit(next: ContactsState): void {
 }
 
 function persist(): void {
-  writeCache(CACHE, { contacts: state.contacts, nextOffset: state.nextOffset });
+  writeCached(CACHE, { contacts: state.contacts, nextOffset: state.nextOffset } satisfies Stored);
 }
 
 function order(contacts: Contact[]): Contact[] {
@@ -61,18 +62,20 @@ function order(contacts: Contact[]): Contact[] {
 }
 
 export function hydrateContacts(): void {
-  const stored = readCache<Stored>(CACHE);
-  if (!stored || !Array.isArray(stored.contacts)) return;
-  emit({
-    status: 'ready',
-    contacts: stored.contacts,
-    nextOffset: stored.nextOffset,
-    error: null,
-  });
+  const stored = readCached<Stored>(CACHE, CACHE_TTL.contacts);
+  if (stored && Array.isArray(stored.value.contacts)) {
+    emit({
+      status: 'ready',
+      contacts: stored.value.contacts,
+      nextOffset: stored.value.nextOffset,
+      error: null,
+    });
+  }
 }
 
 export function clearContacts(): void {
   emit({ status: 'loading', contacts: [], nextOffset: null, error: null });
+  dropCached(CACHE);
 }
 
 export function contactById(userId: UserId): Contact | undefined {
@@ -81,7 +84,7 @@ export function contactById(userId: UserId): Contact | undefined {
 
 export async function loadContacts(force = false): Promise<void> {
   if (inFlight) return inFlight;
-  if (!force && state.status === 'ready') return;
+  if (!force && readCached(CACHE, CACHE_TTL.contacts)?.fresh) return;
   inFlight = (async () => {
     try {
       const page = await listContacts(requireToken());

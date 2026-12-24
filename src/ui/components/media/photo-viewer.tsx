@@ -34,7 +34,6 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { cachedVariant, itemById, keepVariant, saveItemToPhone } from '@/functionality';
 import { confirmAction } from '@/ui/confirm';
 import { fullDay, time } from '@/ui/format';
-import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Image } from '@/ui/kit/primitives/image';
@@ -61,6 +60,8 @@ type Props = {
   reveal?: SharedValue<number>;
   onIndex?: (index: number) => void;
   onLoadMore?: () => void;
+  /** С какого края ленты приходят старшие кадры: по умолчанию с начала. */
+  olderAt?: 'start' | 'end';
   renderInfo?: (index: number) => ReactNode;
   author?: string;
   authorAvatarUrl?: string | null;
@@ -122,6 +123,7 @@ export function PhotoViewer({
   reveal: outerReveal,
   onIndex,
   onLoadMore,
+  olderAt = 'start',
   renderInfo,
   author,
   authorAvatarUrl,
@@ -134,8 +136,8 @@ export function PhotoViewer({
   const theme = useTheme();
   const background = theme.name === 'dark' ? photo.viewer : theme.color.surface;
   const panel = theme.name === 'dark' ? photo.viewer : theme.color.ink;
-  const viewPhotos = useMemo(() => [...photos].reverse(), [photos]);
-  const start = Math.max(0, viewPhotos.length - 1 - initialIndex);
+  const viewPhotos = photos;
+  const start = Math.max(0, Math.min(initialIndex, viewPhotos.length - 1));
   const indexRef = useRef(start);
   const [index, setIndex] = useState(start);
   const shownId = useRef<string | null>(viewPhotos[start]?.id ?? null);
@@ -199,6 +201,7 @@ export function PhotoViewer({
 
   useEffect(() => {
     selectAnim.value = withTiming(selected === undefined ? 0 : 1, { duration: 180 });
+    if (selected !== undefined) setMenuOpen(false);
   }, [selectAnim, selected]);
 
   useEffect(() => {
@@ -249,8 +252,8 @@ export function PhotoViewer({
     jumpTo(indexRef.current);
   }, [height, jumpTo, width]);
 
-  // Older pages are prepended to the strip, so every index shifts. Follow the photo that is
-  // on screen instead of the number, or the viewer would silently jump to another one.
+  // Older pages can be added to either end of the strip, shifting indices. Follow the photo
+  // that is on screen instead of the number, or the viewer would silently jump to another one.
   useLayoutEffect(() => {
     if (viewPhotos.length === shownCount.current) return;
     shownCount.current = viewPhotos.length;
@@ -273,8 +276,9 @@ export function PhotoViewer({
     loadMore.current = onLoadMore;
   });
   useEffect(() => {
-    if (index <= 2) loadMore.current?.();
-  }, [index]);
+    const near = olderAt === 'start' ? index <= 2 : index >= viewPhotos.length - 3;
+    if (near) loadMore.current?.();
+  }, [index, olderAt, viewPhotos.length]);
 
   useEffect(() => {
     const photo = viewPhotos[index];
@@ -336,9 +340,9 @@ export function PhotoViewer({
       update(next);
       if (lastSettled.current === next) return;
       lastSettled.current = next;
-      onIndex?.(viewPhotos.length - 1 - next);
+      onIndex?.(next);
     },
-    [onIndex, update, viewPhotos.length],
+    [onIndex, update],
   );
 
   const scrub = useCallback(
@@ -628,7 +632,7 @@ export function PhotoViewer({
       >
         <Animated.View style={[styles.fill, contentStyle]}>
           <PhotoInfo lift={lift} onDismiss={() => setInfo(false)}>
-            {renderInfo?.(viewPhotos.length - 1 - index)}
+            {renderInfo?.(index)}
           </PhotoInfo>
         </Animated.View>
       </Animated.View>
@@ -708,13 +712,13 @@ export function PhotoViewer({
         </Animated.View>
       ) : null}
       {speedMode && currentPhoto?.video ? (
-        <BlurBar
-          edge="top"
-          shade={false}
+        <View
+          pointerEvents="box-none"
           style={[
+            styles.bar,
             styles.hud,
             styles.speedBar,
-            { top: hudBelow, paddingHorizontal: layout.hudSide },
+            { top: hudBelow, paddingTop: insets.top, paddingHorizontal: layout.hudSide },
           ]}
         >
           <View
@@ -725,17 +729,20 @@ export function PhotoViewer({
           >
             <Text role="row">2×</Text>
           </View>
-        </BlurBar>
+        </View>
       ) : null}
       {chrome && !zoomed && !info ? (
         <Animated.View
           pointerEvents={phase === 'open' ? 'box-none' : 'none'}
           style={[StyleSheet.absoluteFill, barStyle]}
         >
-          <BlurBar
-            edge="top"
-            shade={false}
-            style={[styles.hud, { top: layout.hudTop, paddingHorizontal: layout.hudSide }]}
+          <View
+            pointerEvents="box-none"
+            style={[
+              styles.bar,
+              styles.hud,
+              { top: layout.hudTop, paddingTop: insets.top, paddingHorizontal: layout.hudSide },
+            ]}
           >
             <BackButton label={t('action.back')} size={44} onPress={leave} />
             <View
@@ -772,8 +779,7 @@ export function PhotoViewer({
                     onPress={onSelect}
                   />
                 </Animated.View>
-              ) : null}
-              {menuAvailable ? (
+              ) : menuAvailable ? (
                 <IconButton
                   icon={Ellipsis}
                   label={t('action.more')}
@@ -786,8 +792,8 @@ export function PhotoViewer({
                 <View style={styles.hudSide} />
               )}
             </View>
-          </BlurBar>
-          {menuOpen && currentPhoto ? (
+          </View>
+          {menuOpen && currentPhoto && selected === undefined ? (
             <Animated.View
               pointerEvents="box-none"
               style={[styles.menu, { top: hudBelow, right: layout.hudSide }, menuStyle]}
@@ -870,6 +876,11 @@ const styles = StyleSheet.create({
     zIndex: 3,
   },
   strip: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+  },
+  bar: {
     position: 'absolute',
     left: 0,
     right: 0,

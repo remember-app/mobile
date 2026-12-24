@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadGallery, loadLabels, loadMembers, loadMontages } from '@/functionality';
 import { isDuplicatesLabel, montageItems } from '@/models';
 import type { ProjectId } from '@/types/id';
-import { filterItems } from '@/ui/components/gallery/gallery-filters';
+import { filterItems, orderItems } from '@/ui/components/gallery/gallery-filters';
 import { useGalleryFilters } from '@/ui/components/gallery/use-gallery-filters';
 import { GalleryScreen, useGalleryScreen } from '@/ui/components/media/gallery-screen';
 import { useMediaInfo } from '@/ui/components/media/info/media-info';
@@ -37,7 +37,7 @@ export default function DirectingJournalScreen() {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    void loadMontages(projectId);
+    void loadMontages(projectId).catch(() => undefined);
     void loadGallery(projectId);
     void loadLabels(projectId).catch(() => undefined);
     void loadMembers(projectId).catch(() => undefined);
@@ -46,7 +46,12 @@ export default function DirectingJournalScreen() {
   const duplicatesLabelId = labels.labels.find(isDuplicatesLabel)?.id;
   const items = useMemo(
     () =>
-      montage ? filterItems(montageItems(montage, gallery.items), filters, duplicatesLabelId) : [],
+      orderItems(
+        montage
+          ? filterItems(montageItems(montage, gallery.items), filters, duplicatesLabelId)
+          : [],
+        filters.sort,
+      ),
     [duplicatesLabelId, filters, gallery.items, montage],
   );
 
@@ -83,6 +88,14 @@ export default function DirectingJournalScreen() {
         onClose={galleryScreen.onClose}
         onIndex={galleryScreen.onIndex}
         measureRef={galleryScreen.measureTile}
+        refresh={() =>
+          Promise.allSettled([
+            loadMontages(projectId, true),
+            loadGallery(projectId, true),
+            loadLabels(projectId, true),
+            loadMembers(projectId, true),
+          ])
+        }
         selection={selection}
         info={mediaInfo}
         hud={{

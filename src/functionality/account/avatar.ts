@@ -7,6 +7,7 @@ import {
 import { removeAvatar as apiRemoveAvatar, getAvatar, setAvatar } from '@/integrations/api';
 import type { MediaId } from '@/types/id';
 
+import { CACHE_TTL, readCached, writeCached } from '../cache';
 import { uploadFileOnce } from '../upload/single';
 
 export type AvatarState = {
@@ -14,7 +15,9 @@ export type AvatarState = {
   status: 'idle' | 'loading' | 'error';
 };
 
-let state: AvatarState = { url: null, status: 'idle' };
+const KEY = 'avatar';
+const kept = readCached<{ url: string | null }>(KEY, CACHE_TTL.avatar);
+let state: AvatarState = { url: kept?.value.url ?? null, status: 'idle' };
 const listeners = new Set<() => void>();
 
 export const avatarState = (): AvatarState => state;
@@ -33,8 +36,9 @@ function emit(next: AvatarState): void {
 
 let loading: Promise<void> | null = null;
 
-export function loadAvatar(): Promise<void> {
+export function loadAvatar(force = false): Promise<void> {
   if (loading) return loading;
+  if (!force && readCached(KEY, CACHE_TTL.avatar)?.fresh) return Promise.resolve();
   loading = fetchAvatar().finally(() => {
     loading = null;
   });
@@ -47,12 +51,13 @@ async function fetchAvatar(): Promise<void> {
     emit({ url: null, status: 'idle' });
     return;
   }
-  emit({ ...state, status: 'loading' });
+  if (state.url === null) emit({ ...state, status: 'loading' });
   try {
     const { url } = await getAvatar(value);
     emit({ url, status: 'idle' });
+    writeCached(KEY, { url });
   } catch {
-    emit({ url: null, status: 'error' });
+    emit({ url: state.url, status: state.url ? 'idle' : 'error' });
   }
 }
 
@@ -66,13 +71,15 @@ export async function applyAvatar(mediaId: MediaId): Promise<void> {
   const value = requireToken();
   const { url } = await setAvatar(value, mediaId);
   emit({ url, status: 'idle' });
-  await refreshSession();
+  writeCached(KEY, { url });
+  await refreshSession(true);
 }
 
 export async function removeAvatar(): Promise<void> {
   await apiRemoveAvatar(requireToken());
   emit({ url: null, status: 'idle' });
-  await refreshSession();
+  writeCached(KEY, { url: null });
+  await refreshSession(true);
 }
 
 onSignOut(() => {

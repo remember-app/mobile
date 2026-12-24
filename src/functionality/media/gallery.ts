@@ -15,6 +15,8 @@ import { clearMediaGroup } from '@/integrations/files/media-cache';
 import type { Analysis, DownloadLink, Item } from '@/models';
 import type { LabelId, ProjectId, ProjectItemId } from '@/types/id';
 
+import { CACHE_TTL, cacheFresh, dropCached, readCached, writeCached } from '../cache';
+
 export type GalleryState = {
   status: 'loading' | 'ready' | 'error';
   items: Item[];
@@ -29,8 +31,60 @@ const EMPTY: GalleryState = {
   error: null,
 };
 
+type Stored = {
+  items: Item[];
+  nextCursor: string | null;
+};
+
 const states = new Map<ProjectId, GalleryState>();
 const inFlight = new Map<ProjectId, Promise<void>>();
+const cacheName = (projectId: ProjectId) => `gallery-${projectId}`;
+const stamps = new Map<ProjectId, number>();
+
+function reviveItem(item: Item): Item {
+  return {
+    ...item,
+    createdAt: new Date(item.createdAt),
+    media: {
+      ...item.media,
+      meta: {
+        ...item.media.meta,
+        at: item.media.meta.at ? new Date(item.media.meta.at) : null,
+      },
+    },
+  };
+}
+
+function persist(projectId: ProjectId): void {
+  const current = galleryState(projectId);
+  if (current.status !== 'ready') return;
+  writeCached(cacheName(projectId), {
+    items: current.items,
+    nextCursor: current.nextCursor,
+  } satisfies Stored);
+  stamps.set(projectId, Date.now());
+}
+
+function fresh(projectId: ProjectId): boolean {
+  const at = stamps.get(projectId);
+  if (at !== undefined) return cacheFresh(at, CACHE_TTL.gallery);
+  const stored = readCached<Stored>(cacheName(projectId), CACHE_TTL.gallery);
+  if (!stored) return false;
+  stamps.set(projectId, stored.at);
+  return stored.fresh;
+}
+
+export function hydrateGallery(projectId: ProjectId): void {
+  const stored = readCached<Stored>(cacheName(projectId), CACHE_TTL.gallery);
+  if (!stored || !Array.isArray(stored.value.items)) return;
+  stamps.set(projectId, stored.at);
+  emit(projectId, {
+    status: 'ready',
+    items: stored.value.items.map(reviveItem),
+    nextCursor: stored.value.nextCursor,
+    error: null,
+  });
+}
 const itemLoads = new Map<string, Promise<Item>>();
 const listeners = new Set<() => void>();
 
@@ -51,12 +105,15 @@ function emit(projectId: ProjectId, next: GalleryState): void {
 
 export function clearGalleries(): void {
   states.clear();
+  stamps.clear();
   for (const listener of listeners) listener();
 }
 
 export function forgetGallery(projectId: ProjectId): void {
   clearMediaGroup(projectId);
   states.delete(projectId);
+  stamps.delete(projectId);
+  dropCached(cacheName(projectId));
   for (const listener of listeners) listener();
 }
 
@@ -81,6 +138,7 @@ export function setItemLabels(
     return { ...item, labelIds };
   });
   emit(projectId, { ...current, items });
+  persist(projectId);
 }
 
 export function setItemAnalyses(
@@ -101,6 +159,7 @@ export function setItemAnalyses(
   });
   if (!changed) return;
   emit(projectId, { ...current, items });
+  persist(projectId);
 }
 
 function mergeItem(projectId: ProjectId, item: Item): void {
@@ -112,12 +171,14 @@ function mergeItem(projectId: ProjectId, item: Item): void {
         (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
       );
   emit(projectId, { ...current, items });
+  persist(projectId);
 }
 
 export async function loadGallery(projectId: ProjectId, force = false): Promise<void> {
   const running = inFlight.get(projectId);
   if (running) return running;
-  if (!force && galleryState(projectId).status === 'ready') return;
+  if (galleryState(projectId).status !== 'ready') hydrateGallery(projectId);
+  if (!force && fresh(projectId)) return;
   const run = (async () => {
     const current = galleryState(projectId);
     if (current.items.length === 0) emit(projectId, { ...current, status: 'loading', error: null });
@@ -129,6 +190,7 @@ export async function loadGallery(projectId: ProjectId, force = false): Promise<
         nextCursor: page.nextCursor,
         error: null,
       });
+      persist(projectId);
     } catch (error) {
       emit(projectId, {
         ...galleryState(projectId),
@@ -163,6 +225,7 @@ export async function loadMoreGallery(projectId: ProjectId): Promise<void> {
         nextCursor: page.nextCursor,
         error: null,
       });
+      persist(projectId);
     } catch (error) {
       emit(projectId, { ...galleryState(projectId), error });
     } finally {
@@ -175,9 +238,18 @@ export async function loadMoreGallery(projectId: ProjectId): Promise<void> {
 
 const allLoads = new Map<ProjectId, Promise<Item[]>>();
 
-export function refreshGalleryAll(projectId: ProjectId): Promise<Item[]> {
+export function refreshGalleryAll(projectId: ProjectId, force = false): Promise<Item[]> {
   const running = allLoads.get(projectId);
   if (running) return running;
+  if (galleryState(projectId).status !== 'ready') hydrateGallery(projectId);
+  if (!force && fresh(projectId)) return Promise.resolve(galleryState(projectId).items);
+  if (!force && galleryState(projectId).items.length > 0) {
+    const request = fetchGalleryAll(projectId)
+      .catch(() => galleryState(projectId).items)
+      .finally(() => allLoads.delete(projectId));
+    allLoads.set(projectId, request);
+    return Promise.resolve(galleryState(projectId).items);
+  }
   const request = fetchGalleryAll(projectId).finally(() => allLoads.delete(projectId));
   allLoads.set(projectId, request);
   return request;
@@ -196,6 +268,7 @@ async function fetchGalleryAll(projectId: ProjectId): Promise<Item[]> {
   } while (cursor);
   const list = [...items.values()];
   emit(projectId, { status: 'ready', items: list, nextCursor: null, error: null });
+  persist(projectId);
   return list;
 }
 
@@ -277,6 +350,7 @@ export async function refreshItems(
       ...current,
       items: current.items.map((item) => byId.get(item.id) ?? item),
     });
+    persist(projectId);
   }
   return fresh;
 }
@@ -305,6 +379,7 @@ export async function removeItem(projectId: ProjectId, itemId: ProjectItemId): P
     ...current,
     items: current.items.filter((candidate) => candidate.id !== itemId),
   });
+  persist(projectId);
 }
 
 export async function removeItems(
@@ -327,6 +402,7 @@ export async function removeItems(
       ...current,
       items: current.items.filter((candidate) => !gone.has(candidate.id)),
     });
+    persist(projectId);
   }
   const rejected = targets.flatMap((target, at) => {
     const result = results[at];

@@ -58,7 +58,7 @@ export function LabelsManager({ projectId }: { projectId: ProjectId }) {
   const [hue, setHue] = useState(205);
 
   useEffect(() => {
-    void loadLabels(projectId);
+    void loadLabels(projectId).catch(() => undefined);
   }, [projectId]);
 
   if (loading) return <LabelRowsSkeleton rows={4} />;

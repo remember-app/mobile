@@ -33,6 +33,8 @@ type Props = {
   reveal?: SharedValue<number>;
   onIndex?: (index: number) => void;
   onLoadMore?: () => void;
+  /** С какого края ленты приходят старшие кадры: по умолчанию с начала. */
+  olderAt?: 'start' | 'end';
   info?: (id: string) => ReactNode;
   selected?: boolean;
   onSelect?: () => void;
@@ -49,6 +51,7 @@ export function GalleryViewer({
   reveal,
   onIndex,
   onLoadMore,
+  olderAt,
   info,
   selected,
   onSelect,
@@ -67,6 +70,7 @@ export function GalleryViewer({
       reveal={reveal}
       onIndex={onIndex}
       onLoadMore={onLoadMore}
+      olderAt={olderAt}
       renderInfo={info ? (index) => info(photos[index]?.id ?? '') : undefined}
       selected={selected}
       onSelect={onSelect}

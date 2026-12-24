@@ -1,5 +1,6 @@
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { PHOTO_COLUMNS, PHOTO_GAP } from '@/ui/components/media/photo-grid';
 import { Card } from '@/ui/kit/primitives/card';
 import { Skeleton } from '@/ui/kit/primitives/skeleton';
 import { radius, space, themed } from '@/ui/theme';
@@ -13,12 +14,15 @@ export function ProjectCardSkeleton() {
 export function GallerySkeleton({ top, bottom }: { top: number; bottom: number }) {
   const { width } = useWindowDimensions();
   const styles = useStyles();
-  const cell = Math.floor(width / 3);
+  const pitch = width / PHOTO_COLUMNS;
   return (
     <View style={[styles.grid, { paddingTop: top, paddingBottom: bottom }]}>
       {Array.from({ length: 18 }, (_, index) => (
-        <View key={index} style={{ width: cell, height: cell, padding: 1 }}>
-          <Skeleton width="100%" height={cell - 2} round={radius.tile} />
+        <View
+          key={index}
+          style={{ width: pitch, height: pitch, paddingRight: PHOTO_GAP, paddingBottom: PHOTO_GAP }}
+        >
+          <Skeleton width="100%" height="100%" round={radius.tile} />
         </View>
       ))}
     </View>
@@ -76,9 +80,10 @@ export function StatsSkeleton() {
 const useStyles = themed(() =>
   StyleSheet.create({
     grid: {
+      flex: 1,
       flexDirection: 'row',
       flexWrap: 'wrap',
-      alignContent: 'flex-start',
+      alignContent: 'flex-end',
     },
     cardPad: {
       paddingHorizontal: space.s4,

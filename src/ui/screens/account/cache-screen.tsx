@@ -1,11 +1,19 @@
 import { useFocusEffect } from 'expo-router';
 import { ChevronDown, CircleHelp } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { cacheUsage, clearCache, clearCacheGroups } from '@/functionality';
+import {
+  type CacheUsage,
+  cachedCacheUsage,
+  clearCache,
+  clearMemoryMedia,
+  clearServerCache,
+  clearSystemMedia,
+  refreshCacheUsage,
+} from '@/functionality';
 import type { MediaScope } from '@/integrations/files/media-cache';
 import { CacheDonut, type CacheSlice } from '@/ui/components/common/cache-donut';
 import { confirmAction } from '@/ui/confirm';
@@ -20,7 +28,7 @@ import { Text } from '@/ui/kit/primitives/text';
 import { BackBar } from '@/ui/screens/chrome';
 import { height, labelColors, space, themed, useTheme } from '@/ui/theme';
 
-type Usage = ReturnType<typeof cacheUsage>;
+type Usage = CacheUsage;
 
 const EMPTY: Usage = { total: 0, projects: [], other: [], data: 0 };
 
@@ -30,15 +38,22 @@ export default function CacheScreen() {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const projects = useProjects();
-  const [usage, setUsage] = useState<Usage>(EMPTY);
+  const [usage, setUsage] = useState<Usage>(() => cachedCacheUsage() ?? EMPTY);
   const [selected, setSelected] = useState<Set<string> | null>(null);
-  const [systemOpen, setSystemOpen] = useState(false);
+  const [openSection, setOpenSection] = useState<string | null>(null);
   const [hint, setHint] = useState(false);
 
+  const runs = useRef(0);
+  const measure = useCallback((force = false) => {
+    const current = ++runs.current;
+    void refreshCacheUsage(force).then((next) => {
+      if (current === runs.current) setUsage(next);
+    });
+  }, []);
   useFocusEffect(
     useCallback(() => {
-      setUsage(cacheUsage());
-    }, []),
+      measure();
+    }, [measure]),
   );
 
   const titles = new Map(projects.cards.map((card) => [card.id, card.title]));
@@ -49,12 +64,26 @@ export default function CacheScreen() {
   const hidden = usage.projects.filter((group) => !titles.has(group.id));
   const scoped = (scope: MediaScope) => usage.other.find((group) => group.id === scope)?.bytes ?? 0;
   const avatarsBytes = scoped('avatars');
-  const systemMediaBytes = scoped('system');
   const musicBytes = scoped('music');
-  const orphanBytes = hidden.reduce((sum, group) => sum + group.bytes, 0) + scoped('misc');
-  const systemBytes = avatarsBytes + systemMediaBytes + musicBytes + orphanBytes + usage.data;
+  const sections = [
+    {
+      id: 'media',
+      label: t('cache.mediaGroup'),
+      bytes: avatarsBytes + musicBytes,
+      rows: [
+        { id: 'avatars', label: t('cache.avatars'), bytes: avatarsBytes },
+        { id: 'music', label: t('cache.music'), bytes: musicBytes },
+      ],
+    },
+    {
+      id: 'data',
+      label: t('cache.dataGroup'),
+      bytes: usage.data,
+      rows: [{ id: 'server', label: t('cache.serverData'), bytes: usage.data }],
+    },
+  ];
 
-  const allIds = [...memories.map((memory) => memory.id), 'system'];
+  const allIds = [...memories.map((memory) => memory.id), ...sections.map((section) => section.id)];
   const isSelected = (id: string) => selected === null || selected.has(id);
   const toggle = (id: string) => {
     setSelected((was) => {
@@ -74,27 +103,19 @@ export default function CacheScreen() {
       color: palette[index % palette.length] ?? theme.color.accent,
       on: isSelected(memory.id),
     })),
-    {
-      id: 'system',
-      label: t('cache.system'),
-      bytes: systemBytes,
-      color: palette[memories.length % palette.length] ?? theme.color.accent,
-      on: isSelected('system'),
-    },
+    ...sections.map((section, index) => ({
+      id: section.id,
+      label: section.label,
+      bytes: section.bytes,
+      color: palette[(memories.length + index) % palette.length] ?? theme.color.accent,
+      on: isSelected(section.id),
+    })),
   ];
   const tintOf = (id: string) => slices.find((slice) => slice.id === id)?.color;
 
   const selectedBytes =
     memories.reduce((sum, memory) => sum + (isSelected(memory.id) ? memory.bytes : 0), 0) +
-    (isSelected('system') ? systemBytes : 0);
-
-  const breakdown = [
-    { id: 'avatars', label: t('cache.avatars'), bytes: avatarsBytes },
-    { id: 'systemMedia', label: t('cache.systemMedia'), bytes: systemMediaBytes },
-    { id: 'music', label: t('cache.music'), bytes: musicBytes },
-    { id: 'orphans', label: t('cache.orphans'), bytes: orphanBytes },
-    { id: 'data', label: t('cache.data'), bytes: usage.data },
-  ];
+    sections.reduce((sum, section) => sum + (isSelected(section.id) ? section.bytes : 0), 0);
 
   const clear = () =>
     confirmAction({
@@ -102,17 +123,15 @@ export default function CacheScreen() {
       destructive: true,
       onConfirm: () => {
         const chosen = memories.filter((memory) => isSelected(memory.id));
-        const system = isSelected('system');
-        if (system && memories.every((memory) => isSelected(memory.id))) clearCache();
-        else
-          clearCacheGroups(
-            [
-              ...chosen.map((memory) => memory.id),
-              ...(system ? hidden.map((group) => group.id) : []),
-            ],
-            system,
-          );
-        setUsage(cacheUsage());
+        const media = isSelected('media');
+        const data = isSelected('data');
+        if (chosen.length === memories.length && media && data) clearCache();
+        else {
+          if (chosen.length > 0) clearMemoryMedia(chosen.map((memory) => memory.id));
+          if (media) clearSystemMedia(hidden.map((group) => group.id));
+          if (data) clearServerCache();
+        }
+        measure(true);
         setSelected(null);
       },
     });
@@ -120,6 +139,10 @@ export default function CacheScreen() {
   return (
     <View style={styles.root}>
       <Board
+        refresh={async () => {
+          const next = await refreshCacheUsage(true);
+          setUsage(next);
+        }}
         bar={
           <BackBar
             title={t('cache.title')}
@@ -179,50 +202,54 @@ export default function CacheScreen() {
           </Card>
         ) : null}
 
-        <Card style={styles.list}>
-          <View style={styles.line}>
-            <Checkbox
-              checked={isSelected('system')}
-              label={t('cache.system')}
-              tint={tintOf('system')}
-              onPress={() => toggle('system')}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('cache.system')}
-              accessibilityState={{ expanded: systemOpen }}
-              onPress={() => setSystemOpen((was) => !was)}
-              style={styles.systemToggle}
-            >
-              <Text role="row" style={styles.grow}>
-                {t('cache.system')}
-              </Text>
-              <ChevronDown
-                size={18}
-                color={theme.color.muted}
-                style={{ transform: [{ rotate: systemOpen ? '180deg' : '0deg' }] }}
+        {sections.map((section) => (
+          <Card key={section.id} style={styles.list}>
+            <View style={styles.line}>
+              <Checkbox
+                checked={isSelected(section.id)}
+                label={section.label}
+                tint={tintOf(section.id)}
+                onPress={() => toggle(section.id)}
               />
-            </Pressable>
-            <Text role="rowPlain" tone="muted">
-              {size(systemBytes)}
-            </Text>
-          </View>
-          {systemOpen
-            ? breakdown.map((line) => (
-                <View key={line.id}>
-                  <Divider />
-                  <View style={styles.line}>
-                    <Text role="row" style={styles.grow}>
-                      {line.label}
-                    </Text>
-                    <Text role="rowPlain" tone="muted">
-                      {size(line.bytes)}
-                    </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={section.label}
+                accessibilityState={{ expanded: openSection === section.id }}
+                onPress={() => setOpenSection((was) => (was === section.id ? null : section.id))}
+                style={styles.systemToggle}
+              >
+                <Text role="row" style={styles.grow}>
+                  {section.label}
+                </Text>
+                <ChevronDown
+                  size={18}
+                  color={theme.color.muted}
+                  style={{
+                    transform: [{ rotate: openSection === section.id ? '180deg' : '0deg' }],
+                  }}
+                />
+              </Pressable>
+              <Text role="rowPlain" tone="muted">
+                {size(section.bytes)}
+              </Text>
+            </View>
+            {openSection === section.id
+              ? section.rows.map((line) => (
+                  <View key={line.id}>
+                    <Divider />
+                    <View style={styles.line}>
+                      <Text role="row" style={styles.grow}>
+                        {line.label}
+                      </Text>
+                      <Text role="rowPlain" tone="muted">
+                        {size(line.bytes)}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-              ))
-            : null}
-        </Card>
+                ))
+              : null}
+          </Card>
+        ))}
       </Board>
 
       {hint ? (

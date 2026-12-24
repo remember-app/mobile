@@ -14,6 +14,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
+  RefreshControl,
   ScrollView,
   type ScrollViewInstance,
   type StyleProp,
@@ -24,7 +25,7 @@ import {
 } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { height, radius, space, themed, type } from '@/ui/theme';
+import { height, radius, space, themed, type, useTheme } from '@/ui/theme';
 import { AreaRoom, areaSight, focusedField } from '../controls/field';
 import { BoardScrollContext } from '../internal/board-scroll';
 import { FieldInBar, KEYBOARD_SCROLL } from '../internal/interaction';
@@ -41,6 +42,7 @@ type BoardProps = {
   footer?: ReactNode;
   body?: StyleProp<ViewStyle>;
   list?: (edges: { head: ReactNode; foot: ReactNode }) => ReactNode;
+  refresh?: () => unknown;
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
 };
@@ -51,8 +53,15 @@ export const pageBody = {
   paddingBottom: space.s7,
   gap: space.s4,
 } as const;
-export function Board({ bar, heading, footer, body, list, children, style }: BoardProps) {
+export function Board({ bar, heading, footer, body, list, refresh, children, style }: BoardProps) {
   const insets = useSafeAreaInsets();
+  const { color } = useTheme();
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = () => {
+    if (!refresh || refreshing) return;
+    setRefreshing(true);
+    void Promise.resolve(refresh()).finally(() => setRefreshing(false));
+  };
   const { fontScale, height: tall } = useWindowDimensions();
   const styles = useStyles();
   const [top, onTop] = useMeasured();
@@ -153,7 +162,16 @@ export function Board({ bar, heading, footer, body, list, children, style }: Boa
               ref={scroll}
               style={styles.room}
               contentContainerStyle={styles.grow}
-              alwaysBounceVertical={false}
+              alwaysBounceVertical={Boolean(refresh)}
+              refreshControl={
+                refresh ? (
+                  <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={onRefresh}
+                    tintColor={color.muted}
+                  />
+                ) : undefined
+              }
               onScroll={follow}
               scrollEventThrottle={16}
               {...KEYBOARD_SCROLL}

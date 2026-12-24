@@ -50,6 +50,7 @@ export default function CreateScreen() {
   return (
     <Board
       body={[styles.body, { paddingBottom: insets.bottom + space.s6 }]}
+      refresh={() => Promise.allSettled([loadContacts(true), refreshSession(true)])}
       bar={<BackBar title={t('create.title')} />}
     >
       <Field

@@ -29,13 +29,23 @@ export default function MovieMusicScreen() {
   const pool = useMemo(() => songPool(songs.items, library.items), [songs.items, library.items]);
 
   useEffect(() => {
-    void loadMovies(projectId);
+    void loadMovies(projectId).catch(() => undefined);
     void loadProjectSongs(projectId).catch(() => undefined);
     void loadLibrarySongs().catch(() => undefined);
   }, [projectId]);
 
   return (
-    <Board bar={<BackBar title={t('montage.order.musicTitle')} />} body={pageBody}>
+    <Board
+      bar={<BackBar title={t('montage.order.musicTitle')} />}
+      body={pageBody}
+      refresh={() =>
+        Promise.allSettled([
+          loadMovies(projectId, true),
+          loadProjectSongs(projectId, true),
+          loadLibrarySongs(true),
+        ])
+      }
+    >
       {pool.length === 0 ? null : (
         <Card clip>
           {pool.map((song) => (

@@ -10,6 +10,7 @@ import type { ProjectId } from '@/types/id';
 import { useMontages, useMovies } from '@/ui/hooks';
 import { HeaderTitle } from '@/ui/kit/chrome/header-title';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
+import { PRESS, useReducedMotion } from '@/ui/kit/internal/interaction';
 import { radius, space, useTheme } from '@/ui/theme';
 
 import { MontageCard, openMontage } from '../montage/montage-card';
@@ -35,6 +36,7 @@ export function ProjectHeader({
   const router = useRouter();
   const { t } = useTranslation();
   const { color } = useTheme();
+  const reduced = useReducedMotion();
   const montages = useMontages(projectId);
   const movies = useMovies(projectId);
   const shown = montages.items.slice(0, 3);
@@ -80,49 +82,50 @@ export function ProjectHeader({
 
   return (
     <View style={styles.bar} onLayout={(event) => setFull(event.nativeEvent.layout.width)}>
-      <Animated.View
-        style={[
-          styles.capsule,
-          capsule,
-          { backgroundColor: color.surface, borderColor: color.line },
-        ]}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('montage.title')}
+        onPress={() =>
+          router.navigate({ pathname: '/project/[id]/movies', params: { id: projectId } })
+        }
+        style={({ pressed }) => (pressed && !reduced ? PRESS : null)}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('montage.title')}
-          onPress={() =>
-            router.navigate({ pathname: '/project/[id]/movies', params: { id: projectId } })
-          }
+        <Animated.View
+          style={[
+            styles.capsule,
+            capsule,
+            { backgroundColor: color.surface, borderColor: color.line },
+          ]}
         >
           <HeaderTitle
             title={title}
             icon={<Clapperboard size={18} color={color.paper} />}
             maxWidth={widest || undefined}
           />
-        </Pressable>
-        {current ? (
-          <Animated.View style={[styles.strip, strip]}>
-            <NotificationCard notification={current} width={Math.max(0, expanded - 2)} />
-          </Animated.View>
-        ) : shown.length > 0 ? (
-          <Animated.View style={[styles.strip, strip]}>
-            <View style={styles.row}>
-              {shown.map((montage) => {
-                const movie = movieOfMontage(movies.items, montage.id);
-                return (
-                  <View key={montage.id} style={{ width: card }}>
-                    <MontageCard
-                      montage={montage}
-                      movie={movie}
-                      onPress={() => openMontage(router, projectId, montage, movie)}
-                    />
-                  </View>
-                );
-              })}
-            </View>
-          </Animated.View>
-        ) : null}
-      </Animated.View>
+          {current ? (
+            <Animated.View style={[styles.strip, strip]}>
+              <NotificationCard notification={current} width={Math.max(0, expanded - 2)} />
+            </Animated.View>
+          ) : shown.length > 0 ? (
+            <Animated.View style={[styles.strip, strip]}>
+              <View style={styles.row}>
+                {shown.map((montage) => {
+                  const movie = movieOfMontage(movies.items, montage.id);
+                  return (
+                    <View key={montage.id} style={{ width: card }}>
+                      <MontageCard
+                        montage={montage}
+                        movie={movie}
+                        onPress={() => openMontage(router, projectId, montage, movie)}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            </Animated.View>
+          ) : null}
+        </Animated.View>
+      </Pressable>
       <View pointerEvents="box-none" style={styles.buttons}>
         <View style={styles.side}>
           <Animated.View

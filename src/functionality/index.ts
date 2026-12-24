@@ -61,7 +61,7 @@ export {
   subscribeSuggestions,
   suggestionsState,
 } from './contact/suggestions';
-export { type AppInfo, appInfo } from './device/app';
+export { type AppInfo, appInfo, DEV_REFRESH_MARK } from './device/app';
 export {
   attachItems,
   clearLabels,
@@ -79,11 +79,15 @@ export {
   updateLabel,
 } from './label/labels';
 export {
+  type CacheUsage,
+  cachedCacheUsage,
   cachedDetail,
-  cacheUsage,
   clearCache,
-  clearCacheGroups,
+  clearMemoryMedia,
+  clearServerCache,
+  clearSystemMedia,
   ensureDetail,
+  refreshCacheUsage,
   saveItemsToPhone,
   saveItemToPhone,
   shareItem,

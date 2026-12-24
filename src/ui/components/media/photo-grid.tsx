@@ -7,14 +7,15 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import type { DeriveStatus } from '@/models';
-import { radius } from '@/ui/theme';
+import { radius, useTheme } from '@/ui/theme';
 
 import {
   cellPoint,
@@ -32,6 +33,7 @@ const DRAG_START_X = 8;
 const DRAG_FAIL_Y = 10;
 const AUTO_SCROLL_EDGE = 72;
 const AUTO_SCROLL_SPEED = 900;
+const PULL_DISTANCE = 24;
 
 export type Photo = {
   id: string;
@@ -81,12 +83,16 @@ type Props = {
   blankIndex?: number | null;
   measureRef?: MutableRefObject<MeasureTile | null>;
   onLoadOlder?: () => void;
+  /** С какого края приходят старшие кадры: по умолчанию сверху. */
+  olderAt?: 'start' | 'end';
+  /** Насколько список отведён от нижнего края: 0 — виден конец списка. */
   onScroll?: (offset: number) => void;
+  refresh?: () => unknown;
 };
 
-type ListItem = { key: string; index: number; photo: Photo };
+type ListItem = { key: string; index: number; photo: Photo | null };
 
-const GAP = 2;
+export const PHOTO_GAP = 2;
 
 const keyOf = (photo: Photo): string => photo.key ?? photo.id;
 
@@ -101,8 +107,25 @@ export function PhotoGrid({
   blankIndex,
   measureRef,
   onLoadOlder,
+  olderAt = 'start',
   onScroll,
+  refresh,
 }: Props) {
+  const { color } = useTheme();
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshingRef = useRef(false);
+  const pullRef = useRef<(() => void) | null>(null);
+  pullRef.current = refresh
+    ? () => {
+        if (refreshingRef.current) return;
+        refreshingRef.current = true;
+        setRefreshing(true);
+        void Promise.resolve(refresh()).finally(() => {
+          refreshingRef.current = false;
+          setRefreshing(false);
+        });
+      }
+    : null;
   const topPad = padding?.top ?? 0;
   const bottomPad = padding?.bottom ?? 0;
   const { width } = useWindowDimensions();
@@ -111,21 +134,33 @@ export function PhotoGrid({
   const cells = useRef(new Map<string, ComponentRef<typeof View> | null>());
 
   const layout = useMemo(() => {
+    const count = photos.length;
+    // Пустые клетки в начале первого ряда сдвигают сетку так, чтобы последний ряд
+    // был полным, а конец списка стоял в правом нижнем углу.
+    const lead = (PHOTO_COLUMNS - (count % PHOTO_COLUMNS)) % PHOTO_COLUMNS;
+    const rows = Math.ceil((count + lead) / PHOTO_COLUMNS);
+    // Список перевёрнут: первый ряд данных — нижний ряд на экране. Тогда старшие
+    // страницы дописываются в конец и не сдвигают ни одну уже показанную плитку.
+    const mirrored = Platform.OS === 'android';
     const items: ListItem[] = [];
     const at = new Map<number, number>();
-    for (let start = 0; start < photos.length; start += PHOTO_COLUMNS) {
-      const row: ListItem[] = [];
-      for (let index = start; index < Math.min(start + PHOTO_COLUMNS, photos.length); index += 1) {
-        const photo = photos[index];
-        if (photo) row.push({ key: keyOf(photo), index, photo });
+    for (let dataRow = 0; dataRow < rows; dataRow += 1) {
+      const displayRow = rows - 1 - dataRow;
+      const cells: ListItem[] = [];
+      for (let visualCol = 0; visualCol < PHOTO_COLUMNS; visualCol += 1) {
+        const index = displayRow * PHOTO_COLUMNS + visualCol - lead;
+        const photo = index >= 0 && index < count ? photos[index] : undefined;
+        const dataCol = mirrored ? PHOTO_COLUMNS - 1 - visualCol : visualCol;
+        cells[dataCol] = photo
+          ? { key: keyOf(photo), index, photo }
+          : { key: `gap:${dataRow}:${visualCol}`, index: -1, photo: null };
       }
-      row.reverse();
-      for (const item of row) {
-        at.set(item.index, items.length);
+      for (const item of cells) {
+        if (item.index >= 0) at.set(item.index, items.length);
         items.push(item);
       }
     }
-    return { data: items, at };
+    return { data: items, at, lead, count };
   }, [photos]);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -140,6 +175,7 @@ export function PhotoGrid({
   const endRef = useRef(topPad);
   endRef.current = topPad;
   const scrollRef = useRef(0);
+  const contentHeightRef = useRef(0);
   const viewRef = useRef({ width: 0, height: 0 });
   const dragRef = useRef<{
     active: boolean;
@@ -170,27 +206,27 @@ export function PhotoGrid({
       pitch: pitchRef.current,
       start: startRef.current,
       scroll: scrollRef.current,
-      count: layoutRef.current.data.length,
+      count: layoutRef.current.count,
+      lead: layoutRef.current.lead,
     };
   }, []);
 
   const applyRange = useCallback((lo: number, hi: number) => {
-    const data = layoutRef.current.data;
     const state = dragRef.current;
+    const photosNow = photosRef.current;
     for (const position of state.applied) {
       if (position >= lo && position <= hi) continue;
       state.applied.delete(position);
-      const item = data[position];
-      if (!item) continue;
-      onSelectRef.current?.(item.index, state.baseline.get(position) === true);
+      if (!photosNow[position]) continue;
+      onSelectRef.current?.(position, state.baseline.get(position) === true);
     }
     for (let position = lo; position <= hi; position += 1) {
       if (state.applied.has(position)) continue;
-      const item = data[position];
-      if (!item) continue;
+      const photo = photosNow[position];
+      if (!photo) continue;
       let original = state.baseline.get(position);
       if (original === undefined) {
-        original = photosRef.current[item.index]?.selected === true;
+        original = photo.selected === true;
         state.baseline.set(position, original);
       }
       let chosen = state.chosen;
@@ -199,7 +235,7 @@ export function PhotoGrid({
         state.chosen = chosen;
       }
       state.applied.add(position);
-      onSelectRef.current?.(item.index, chosen);
+      onSelectRef.current?.(position, chosen);
     }
   }, []);
 
@@ -209,17 +245,16 @@ export function PhotoGrid({
       const metrics = metricsNow();
       if (state.anchor === null) {
         const strict = cellPoint(x, y, metrics);
-        const start = strict === null ? null : cellPosition(strict, metrics.columns, metrics.count);
+        const start = strict === null ? null : cellPosition(strict, metrics);
         if (start === null) return;
         state.anchor = start;
         if (state.chosen === null) {
-          const item = layoutRef.current.data[start];
-          const photo = item ? photosRef.current[item.index] : undefined;
+          const photo = photosRef.current[start];
           if (photo) state.chosen = photo.selected !== true;
         }
       }
       const point = clampedCellPoint(x, y, metrics);
-      const end = point === null ? null : cellPosition(point, metrics.columns, metrics.count);
+      const end = point === null ? null : cellPosition(point, metrics);
       if (end === null) return;
       const bounds = rangeBounds(state.anchor, end, metrics.count);
       if (bounds) applyRange(bounds.lo, bounds.hi);
@@ -242,15 +277,14 @@ export function PhotoGrid({
       const metrics = metricsNow();
       state.active = true;
       const down = cellPoint(downX, downY, metrics);
-      state.anchor = down === null ? null : cellPosition(down, metrics.columns, metrics.count);
+      state.anchor = down === null ? null : cellPosition(down, metrics);
       state.chosen = null;
       state.applied.clear();
       state.baseline.clear();
       state.point = { x, y };
       state.lastTime = 0;
       if (state.anchor !== null) {
-        const item = layoutRef.current.data[state.anchor];
-        const photo = item ? photosRef.current[item.index] : undefined;
+        const photo = photosRef.current[state.anchor];
         if (photo) state.chosen = photo.selected !== true;
       }
       updateRange(x, y);
@@ -279,8 +313,9 @@ export function PhotoGrid({
             strength = (point.y - (now.height - edge)) / edge;
           }
           if (direction !== 0) {
-            const rows = Math.ceil(now.count / now.columns);
-            const contentHeight = now.start + rows * now.pitch + endRef.current;
+            const rows = Math.ceil((now.count + now.lead) / now.columns);
+            const contentHeight =
+              contentHeightRef.current || now.start + rows * now.pitch + endRef.current;
             const maxScroll = Math.max(0, contentHeight - now.height);
             const speed = AUTO_SCROLL_SPEED * (0.25 + 0.75 * Math.min(1, Math.max(0, strength)));
             const next = Math.min(Math.max(now.scroll + direction * speed * elapsed, 0), maxScroll);
@@ -351,7 +386,9 @@ export function PhotoGrid({
       const photo = photos[index];
       const node = photo ? cells.current.get(keyOf(photo)) : null;
       const take = (target: ComponentRef<typeof View>) =>
-        target.measureInWindow((x, y, w, h) => done({ x, y, width: w - GAP, height: h - GAP }));
+        target.measureInWindow((x, y, w, h) =>
+          done({ x, y, width: w - PHOTO_GAP, height: h - PHOTO_GAP }),
+        );
       if (node && !center) {
         take(node);
         return;
@@ -386,7 +423,9 @@ export function PhotoGrid({
       onOpen(index);
       return;
     }
-    node.measureInWindow((x, y, w, h) => onOpen(index, { x, y, width: w - GAP, height: h - GAP }));
+    node.measureInWindow((x, y, w, h) =>
+      onOpen(index, { x, y, width: w - PHOTO_GAP, height: h - PHOTO_GAP }),
+    );
   };
 
   return (
@@ -406,11 +445,18 @@ export function PhotoGrid({
           keyExtractor={(item) => item.key}
           inverted
           maintainVisibleContentPosition={{ disabled: true }}
-          onEndReached={onLoadOlder}
-          onEndReachedThreshold={1}
+          onStartReached={olderAt === 'end' ? onLoadOlder : undefined}
+          onStartReachedThreshold={olderAt === 'end' ? 2 : undefined}
+          onEndReached={olderAt === 'start' ? onLoadOlder : undefined}
+          onEndReachedThreshold={olderAt === 'start' ? 2 : undefined}
           onScroll={(event) => {
             const offset = event.nativeEvent.contentOffset.y;
             scrollRef.current = offset;
+            const content = event.nativeEvent.contentSize.height;
+            contentHeightRef.current = content;
+            // Список перевёрнут: его верх визуально — конец содержимого.
+            const max = Math.max(0, content - viewRef.current.height);
+            if (offset > max + PULL_DISTANCE) pullRef.current?.();
             onScroll?.(offset);
           }}
           scrollEventThrottle={16}
@@ -418,13 +464,14 @@ export function PhotoGrid({
           style={styles.list}
           renderItem={({ item }) => {
             const { photo, index } = item;
+            if (!photo) return <View style={{ height: pitch }} />;
             return (
               <View
                 ref={(node) => {
                   if (node) cells.current.set(item.key, node);
                   else cells.current.delete(item.key);
                 }}
-                style={{ height: pitch, paddingRight: GAP, paddingBottom: GAP }}
+                style={{ height: pitch, paddingRight: PHOTO_GAP, paddingBottom: PHOTO_GAP }}
               >
                 {/* Плитка под просмотрщиком остаётся смонтированной: иначе на возврате
                     картинка создаётся заново и возврат дёргается. */}
@@ -475,12 +522,20 @@ export function PhotoGrid({
             );
           }}
         />
+        {refreshing ? (
+          <ActivityIndicator
+            pointerEvents="none"
+            color={color.muted}
+            style={[styles.refresh, { top: Math.max(12, topPad - 44) }]}
+          />
+        ) : null}
       </View>
     </GestureDetector>
   );
 }
 
 const styles = StyleSheet.create({
+  refresh: { position: 'absolute', alignSelf: 'center', zIndex: 5 },
   root: {
     flex: 1,
     overflow: 'hidden',

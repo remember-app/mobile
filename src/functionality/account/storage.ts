@@ -3,6 +3,6 @@ import { buyStorage as apiBuyStorage } from '@/integrations/api';
 
 export async function buyStorage(storage: number): Promise<{ storage: number; cost: number }> {
   const result = await apiBuyStorage(requireToken(), storage);
-  await refreshSession();
+  await refreshSession(true);
   return result.purchase;
 }
