@@ -67,6 +67,8 @@ export const ru: typeof en = {
   onboarding: {
     welcome: {
       continue: 'Продолжить с почтой',
+      preparing: 'Подготавливаем приложение…',
+      ready: 'Мы готовы',
     },
     email: {
       label: 'Почта',

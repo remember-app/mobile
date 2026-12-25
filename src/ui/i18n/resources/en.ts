@@ -67,6 +67,8 @@ export const en = {
   onboarding: {
     welcome: {
       continue: 'Continue with email',
+      preparing: 'Preparing the app…',
+      ready: 'We are ready',
     },
     email: {
       label: 'Email',

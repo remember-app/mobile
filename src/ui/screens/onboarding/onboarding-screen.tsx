@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Keyboard, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { KeyboardController, useAnimatedKeyboard } from 'react-native-keyboard-controller';
 import Animated, {
+  cancelAnimation,
   Easing,
   Extrapolation,
   FadeIn,
@@ -15,10 +16,12 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import {
   acceptInvite,
@@ -34,6 +37,7 @@ import {
   sessionState,
   setUsername,
   stashInvite,
+  systemMediaState,
   writeLastEmail,
 } from '@/functionality';
 import { ArrowField } from '@/ui/components/forms/arrow-field';
@@ -51,6 +55,12 @@ const logoByTheme = {
 
 const SLIDE_MS = 6000;
 const STEP_MS = 520;
+const PREPARING_MS = 3000;
+const READY_HOLD_MS = 900;
+const BRAND_RISE_MS = 900;
+const PHOTO_IN_MS = 1000;
+const AUTO_BUTTON_MS = 5000;
+const LOGO_SIZE = 80;
 type Phase = 'providers' | 'email' | 'invite' | 'code' | 'username';
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -69,9 +79,17 @@ export default function OnboardingScreen() {
   const [outcome, setOutcome] = useState<CodeOutcome | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   const router = useRouter();
   const step = useSharedValue(0);
   const drift = useSharedValue(0);
+  const intro = useSharedValue(0);
+  const pulse = useSharedValue(0);
+  const photoIn = useSharedValue(0);
+  const preparingOpacity = useSharedValue(0);
+  const readyOpacity = useSharedValue(0);
+  const brandHeight = useSharedValue(0);
   const actionSize = useSharedValue(160 + insets.bottom);
   const reducedMotion = useReducedMotion();
   const stepDuration = useRef(STEP_MS);
@@ -112,19 +130,22 @@ export default function OnboardingScreen() {
   }, [drift, reducedMotion]);
 
   useEffect(() => {
+    if (reducedMotion) return;
+    pulse.value = withRepeat(
+      withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.sin) }),
+      -1,
+      true,
+    );
+    return () => cancelAnimation(pulse);
+  }, [pulse, reducedMotion]);
+
+  useEffect(() => {
     if (!seenStep.current) {
       seenStep.current = true;
       return;
     }
     if (stepIndex !== 0) touched.current = true;
   }, [stepIndex]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (!touched.current) setStepIndex(1);
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, []);
 
   useEffect(() => {
     if (stepIndex !== 2) {
@@ -148,19 +169,76 @@ export default function OnboardingScreen() {
   }, []);
 
   useEffect(() => {
-    void loadSystemMedia();
+    let live = true;
+    void (async () => {
+      await loadSystemMedia();
+      const first = systemMediaState().find((item) => item.name.startsWith('onboarding-'));
+      if (first) {
+        try {
+          await ExpoImage.loadAsync({ uri: first.url });
+        } catch (error) {
+          console.warn('onboarding slide could not be preloaded:', error);
+        }
+      }
+      if (live) setLoaded(true);
+    })();
     void readLastEmail().then((saved) => {
       if (saved) setEmail(saved);
     });
+    return () => {
+      live = false;
+    };
   }, []);
 
   useEffect(() => {
-    if (slides.length === 0) return;
+    if (loaded) return;
+    const timer = setTimeout(() => {
+      preparingOpacity.value = withTiming(1, { duration: 600, easing: Easing.out(Easing.cubic) });
+    }, PREPARING_MS);
+    return () => clearTimeout(timer);
+  }, [loaded, preparingOpacity]);
+
+  const reveal = useCallback(() => {
+    photoIn.value = withTiming(1, { duration: PHOTO_IN_MS, easing: Easing.out(Easing.cubic) });
+    setRevealed(true);
+  }, [photoIn]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    preparingOpacity.value = withTiming(0, { duration: 260, easing: Easing.out(Easing.cubic) });
+    readyOpacity.value = withTiming(1, { duration: 420, easing: Easing.out(Easing.cubic) });
+    const timer = setTimeout(() => {
+      readyOpacity.value = withTiming(0, { duration: 520, easing: Easing.in(Easing.cubic) });
+      pulse.value = withTiming(0, { duration: 460, easing: Easing.out(Easing.cubic) });
+      intro.value = withDelay(
+        160,
+        withTiming(
+          1,
+          { duration: BRAND_RISE_MS, easing: Easing.bezier(0.22, 0.61, 0.36, 1) },
+          (finished) => {
+            if (finished) scheduleOnRN(reveal);
+          },
+        ),
+      );
+    }, READY_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [intro, loaded, preparingOpacity, pulse, readyOpacity, reveal]);
+
+  useEffect(() => {
+    if (!revealed) return;
+    const timer = setTimeout(() => {
+      if (!touched.current) setStepIndex(1);
+    }, AUTO_BUTTON_MS);
+    return () => clearTimeout(timer);
+  }, [revealed]);
+
+  useEffect(() => {
+    if (!revealed || slides.length === 0) return;
     const rotation = setInterval(() => {
       setIndex((value) => (value + 1) % slides.length);
     }, SLIDE_MS);
     return () => clearInterval(rotation);
-  }, [slides.length]);
+  }, [revealed, slides.length]);
 
   const enterEmail = useCallback(() => {
     stepDuration.current = STEP_MS;
@@ -300,6 +378,7 @@ export default function OnboardingScreen() {
   }, [phase]);
 
   const togglePhoto = useCallback(() => {
+    if (!revealed) return;
     if (phase !== 'providers') {
       blurInput();
       return;
@@ -310,7 +389,7 @@ export default function OnboardingScreen() {
     }
     stepDuration.current = STEP_MS;
     setStepIndex(stepIndex === 0 ? 1 : 0);
-  }, [blurInput, phase, stepIndex]);
+  }, [blurInput, phase, revealed, stepIndex]);
 
   const photoStyle = useAnimatedStyle(() => {
     const keyboardHeight = Math.max(keyboardRoom, keyboard.height.value);
@@ -338,18 +417,50 @@ export default function OnboardingScreen() {
     };
   });
 
-  const brandStyle = useAnimatedStyle(() => ({
-    top: interpolate(
+  const brandStyle = useAnimatedStyle(() => {
+    const keyboardHeight = Math.max(keyboardRoom, keyboard.height.value);
+    const cardStep1Height = Math.max(180, height - cardTop - actionSize.value - space.s3);
+    const cardStep2Height = Math.max(
+      160,
+      height - cardTop - actionSize.value - keyboardHeight - space.s3,
+    );
+    const containerHeight = interpolate(
+      step.value,
+      [0, 1, 2],
+      [height, cardStep1Height, cardStep2Height],
+      Extrapolation.CLAMP,
+    );
+    const targetTop = interpolate(
       step.value,
       [0, 1, 2],
       [insets.top + space.s4, space.s3, space.s3],
       Extrapolation.CLAMP,
-    ),
-    transform: [
-      {
-        scale: interpolate(step.value, [1, 2], [1, 0.72], Extrapolation.CLAMP),
-      },
-    ],
+    );
+    const rise = targetTop - (containerHeight - brandHeight.value) / 2;
+    return {
+      transform: [
+        { translateY: intro.value * rise },
+        { scale: interpolate(step.value, [1, 2], [1, 0.72], Extrapolation.CLAMP) },
+      ],
+    };
+  });
+
+  const pulseStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 + pulse.value * 0.05 }],
+  }));
+
+  const photoRevealStyle = useAnimatedStyle(() => ({
+    opacity: photoIn.value,
+  }));
+
+  const preparingStyle = useAnimatedStyle(() => ({
+    opacity: preparingOpacity.value,
+    transform: [{ translateY: (1 - preparingOpacity.value) * 6 }],
+  }));
+
+  const readyStyle = useAnimatedStyle(() => ({
+    opacity: readyOpacity.value,
+    transform: [{ translateY: (1 - readyOpacity.value) * 6 }],
   }));
 
   const scrimStyle = useAnimatedStyle(() => ({
@@ -389,34 +500,57 @@ export default function OnboardingScreen() {
     <View style={[styles.root, { backgroundColor: color.ink }]}>
       <StatusBar style="light" />
       <AnimatedPressable onPress={togglePhoto} style={[styles.photo, photoStyle]}>
-        {slide ? (
+        <Animated.View style={[StyleSheet.absoluteFill, photoRevealStyle]}>
+          {slide ? (
+            <Animated.View
+              key={slide.mediaId}
+              style={StyleSheet.absoluteFill}
+              entering={FadeIn.duration(1000)}
+              exiting={FadeOut.duration(800)}
+            >
+              <Animated.Image
+                source={{ uri: slide.url }}
+                resizeMode="cover"
+                style={[StyleSheet.absoluteFill, zoomStyle]}
+              />
+              {caption ? (
+                <Animated.View style={[styles.caption, captionStyle]} pointerEvents="none">
+                  <Text role="displaySm" tone="onFill" style={styles.captionText}>
+                    {caption}
+                  </Text>
+                </Animated.View>
+              ) : null}
+            </Animated.View>
+          ) : null}
+          <Animated.View style={[styles.scrim, scrimStyle]} />
+        </Animated.View>
+        <View style={styles.brand}>
           <Animated.View
-            key={slide.mediaId}
-            style={StyleSheet.absoluteFill}
-            entering={FadeIn.duration(1000)}
-            exiting={FadeOut.duration(800)}
+            style={[styles.brandInner, brandStyle]}
+            onLayout={(event) => {
+              brandHeight.value = event.nativeEvent.layout.height;
+            }}
           >
-            <Animated.Image
-              source={{ uri: slide.url }}
-              resizeMode="cover"
-              style={[StyleSheet.absoluteFill, zoomStyle]}
-            />
-            {caption ? (
-              <Animated.View style={[styles.caption, captionStyle]} pointerEvents="none">
-                <Text role="displaySm" tone="onFill" style={styles.captionText}>
-                  {caption}
+            <Text role="heroSm" tone="paper">
+              Remember
+            </Text>
+            <Animated.View style={pulseStyle}>
+              <ExpoImage source={logoByTheme[name]} contentFit="contain" style={styles.logo} />
+            </Animated.View>
+            <View style={styles.status} pointerEvents="none">
+              <Animated.View style={[styles.statusLine, preparingStyle]}>
+                <Text role="lead" tone="muted">
+                  {t('onboarding.welcome.preparing')}
                 </Text>
               </Animated.View>
-            ) : null}
+              <Animated.View style={[styles.statusLine, readyStyle]}>
+                <Text role="lead" tone="muted">
+                  {t('onboarding.welcome.ready')}
+                </Text>
+              </Animated.View>
+            </View>
           </Animated.View>
-        ) : null}
-        <Animated.View style={[styles.scrim, scrimStyle]} />
-        <Animated.View style={[styles.brand, brandStyle]}>
-          <Text role="heroSm" tone="onFill">
-            Remember
-          </Text>
-          <ExpoImage source={logoByTheme[name]} contentFit="contain" style={styles.logo} />
-        </Animated.View>
+        </View>
       </AnimatedPressable>
 
       <Animated.View style={[styles.action, actionStyle]}>
@@ -555,14 +689,37 @@ const styles = StyleSheet.create({
   },
   brand: {
     position: 'absolute',
-    left: space.s4,
+    top: 0,
     right: space.s4,
+    bottom: 0,
+    left: space.s4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandInner: {
+    width: '100%',
     alignItems: 'center',
     gap: space.s3,
   },
   logo: {
-    width: 80,
-    height: 80,
+    width: LOGO_SIZE,
+    height: LOGO_SIZE,
+  },
+  status: {
+    position: 'absolute',
+    top: '100%',
+    right: 0,
+    left: 0,
+    height: 24,
+    marginTop: space.s5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusLine: {
+    position: 'absolute',
+    right: 0,
+    left: 0,
+    alignItems: 'center',
   },
   action: {
     position: 'absolute',

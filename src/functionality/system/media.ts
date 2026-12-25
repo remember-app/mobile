@@ -8,7 +8,7 @@ const CACHE = 'system-media';
 
 let items: SystemMediaItem[] = readCache<SystemMediaItem[]>(CACHE) ?? [];
 const listeners = new Set<() => void>();
-let loading = false;
+let loading: Promise<void> | null = null;
 
 export const systemMediaState = (): SystemMediaItem[] => items;
 
@@ -19,23 +19,25 @@ export const subscribeSystemMedia = (listener: () => void): (() => void) => {
   };
 };
 
-export async function loadSystemMedia(): Promise<void> {
-  if (loading) return;
-  loading = true;
-  try {
-    const answer = await systemMedia();
-    items = await Promise.all(
-      answer.items.map(async (wire) => {
-        const item = toSystemMedia(wire);
-        const local = await keepUrl(item.url, null, 'system', DOWNLOAD_PRIORITY.focused);
-        return { ...item, url: local ?? item.url };
-      }),
-    );
-    writeCache(CACHE, items);
-    for (const listener of listeners) listener();
-  } catch (error) {
-    console.warn('system media could not be loaded:', error);
-  } finally {
-    loading = false;
-  }
+export function loadSystemMedia(): Promise<void> {
+  if (loading) return loading;
+  loading = (async () => {
+    try {
+      const answer = await systemMedia();
+      items = await Promise.all(
+        answer.items.map(async (wire) => {
+          const item = toSystemMedia(wire);
+          const local = await keepUrl(item.url, null, 'system', DOWNLOAD_PRIORITY.focused);
+          return { ...item, url: local ?? item.url };
+        }),
+      );
+      writeCache(CACHE, items);
+      for (const listener of listeners) listener();
+    } catch (error) {
+      console.warn('system media could not be loaded:', error);
+    } finally {
+      loading = null;
+    }
+  })();
+  return loading;
 }
