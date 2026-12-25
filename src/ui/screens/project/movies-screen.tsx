@@ -1,6 +1,6 @@
-import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Sparkles } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,22 +19,11 @@ import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { BackBar } from '@/ui/screens/chrome';
 import { space } from '@/ui/theme';
 
-type TransitionGuard = {
-  addListener: (
-    event: 'transitionEnd',
-    listener: (event: { data?: { closing?: boolean } }) => void,
-  ) => () => void;
-};
-
 export default function MoviesScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const navigation = useNavigation() as unknown as TransitionGuard;
   const insets = useSafeAreaInsets();
-  const { id, movieId: requestedMovieId } = useLocalSearchParams<{
-    id: string;
-    movieId?: string;
-  }>();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const projectId = id as ProjectId;
   const project = useProjectCard(projectId);
   const montages = useMontages(projectId);
@@ -42,33 +31,12 @@ export default function MoviesScreen() {
   const admin = project?.myRole === 'admin';
   const hasFilm = movies.items.length > 0 || montages.items.length > 0;
   const [viewing, setViewing] = useState<string | null>(null);
-  const [entered, setEntered] = useState(false);
-  const openedRequest = useRef<string | null>(null);
 
   useEffect(() => {
     void loadProjects();
     void loadMontages(projectId).catch(() => undefined);
     void loadMovies(projectId).catch(() => undefined);
   }, [projectId]);
-
-  useEffect(() => {
-    const unsubscribe = navigation.addListener('transitionEnd', (event) => {
-      if (!event.data?.closing) setEntered(true);
-    });
-    // Если событие перехода не пришло (экран открыт без анимации), всё равно открываем.
-    const timer = setTimeout(() => setEntered(true), 360);
-    return () => {
-      unsubscribe();
-      clearTimeout(timer);
-    };
-  }, [navigation]);
-
-  useEffect(() => {
-    if (!entered || !requestedMovieId || openedRequest.current === requestedMovieId) return;
-    if (!movies.items.some((entry) => entry.id === requestedMovieId)) return;
-    openedRequest.current = requestedMovieId;
-    setViewing(requestedMovieId);
-  }, [entered, movies.items, requestedMovieId]);
 
   const create = () =>
     router.navigate({ pathname: '/project/[id]/new-montage', params: { id: projectId } });
@@ -131,7 +99,7 @@ export default function MoviesScreen() {
                     setViewing(movie.id);
                     return;
                   }
-                  openMontage(router, projectId, montage, movie);
+                  openMontage(router, projectId, montage);
                 }}
               />
             );

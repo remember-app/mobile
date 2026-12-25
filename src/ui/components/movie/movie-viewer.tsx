@@ -29,6 +29,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { setVideoMuted } from '@/functionality';
 import { cachedUrl, DOWNLOAD_PRIORITY, keepUrl } from '@/integrations/files/media-cache';
 import type { Movie } from '@/models';
 import type { ProjectId } from '@/types/id';
@@ -43,7 +44,7 @@ import {
   VideoControls,
   VideoLoading,
 } from '@/ui/components/media/viewer/video-controls';
-import { useMovies } from '@/ui/hooks';
+import { useMovies, useVideoMuted } from '@/ui/hooks';
 import { useImmersive } from '@/ui/immersive';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { Image } from '@/ui/kit/primitives/image';
@@ -92,7 +93,7 @@ export function MovieViewer({
   const appear = useSharedValue(0);
   const [chrome, setChrome] = useState(true);
   const [zoomed, setZoomed] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const muted = useVideoMuted();
   const [speedMode, setSpeedMode] = useState(false);
   const [scrolling, setScrolling] = useState(false);
   const [activeVideo, setActiveVideo] = useState<ActiveVideo | null>(null);
@@ -293,7 +294,7 @@ export function MovieViewer({
             playing={activeVideo.playing}
             muted={muted}
             onToggle={activeVideo.toggle}
-            onMutedChange={setMuted}
+            onMutedChange={setVideoMuted}
             width={width}
             controlsWidth={layout.controlsWidth}
             bottom={layout.controlsBottom}

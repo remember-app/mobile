@@ -46,9 +46,11 @@ import {
   itemById,
   keepVariant,
   saveItemToPhone,
+  setVideoMuted,
 } from '@/functionality';
 import { confirmAction } from '@/ui/confirm';
 import { fullDay, time } from '@/ui/format';
+import { useVideoMuted } from '@/ui/hooks';
 import { useImmersive } from '@/ui/immersive';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { Avatar } from '@/ui/kit/primitives/avatar';
@@ -207,7 +209,7 @@ export function PhotoViewer({
   const [zoomed, setZoomed] = useState(false);
   const [info, setInfo] = useState(false);
   const [scrolling, setScrolling] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const muted = useVideoMuted();
   const [speedMode, setSpeedMode] = useState(false);
   const [activeVideo, setActiveVideo] = useState<ActiveVideo | null>(null);
   const dragY = useSharedValue(0);
@@ -812,7 +814,7 @@ export function PhotoViewer({
           playing={activeVideo.playing}
           muted={muted}
           onToggle={activeVideo.toggle}
-          onMutedChange={setMuted}
+          onMutedChange={setVideoMuted}
           width={width}
           controlsWidth={layout.controlsWidth}
           bottom={layout.controlsBottom}

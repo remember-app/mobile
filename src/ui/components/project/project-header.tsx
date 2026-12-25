@@ -24,6 +24,7 @@ export function ProjectHeader({
   notifications,
   onBack,
   onMembers,
+  onMovie,
 }: {
   projectId: ProjectId;
   title: string;
@@ -32,6 +33,7 @@ export function ProjectHeader({
   notifications: ProjectNotification[];
   onBack: () => void;
   onMembers: () => void;
+  onMovie: (movieId: string) => void;
 }) {
   const router = useRouter();
   const { t } = useTranslation();
@@ -116,7 +118,13 @@ export function ProjectHeader({
                       <MontageCard
                         montage={montage}
                         movie={movie}
-                        onPress={() => openMontage(router, projectId, montage, movie)}
+                        onPress={() => {
+                          if (montage.status === 'done' && movie) {
+                            onMovie(movie.id);
+                            return;
+                          }
+                          openMontage(router, projectId, montage);
+                        }}
                       />
                     </View>
                   );

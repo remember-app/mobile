@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { BookOpen, TriangleExclamationPoint } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,12 +23,14 @@ import {
   songPool,
 } from '@/models';
 import type { ProjectId } from '@/types/id';
+import { goBack } from '@/ui/back';
 import {
   MontageBackdrop,
   MontageConfigCard,
   VideoDetailsCard,
 } from '@/ui/components/montage/movie-blocks';
 import { stageLabel } from '@/ui/components/montage/stages';
+import { MovieViewer } from '@/ui/components/movie/movie-viewer';
 import {
   useGallery,
   useLibrarySongs,
@@ -64,8 +66,10 @@ export default function MontageScreen() {
   const running = montageRunning(montage);
   useMontagePolling(projectId, running);
   const fetchedMovie = useRef(false);
+  const openedMovie = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [viewingMovie, setViewingMovie] = useState<string | null>(null);
 
   useEffect(() => {
     void loadProjects();
@@ -87,12 +91,10 @@ export default function MontageScreen() {
   }, [montage?.status, projectId]);
 
   useEffect(() => {
-    if (!movieId) return;
-    router.replace({
-      pathname: '/project/[id]/movies',
-      params: { id: projectId, movieId },
-    });
-  }, [movieId, projectId, router]);
+    if (!movieId || openedMovie.current) return;
+    openedMovie.current = true;
+    setViewingMovie(movieId);
+  }, [movieId]);
 
   const journal = () =>
     router.navigate({
@@ -164,6 +166,7 @@ export default function MontageScreen() {
 
   return (
     <View style={styles.root}>
+      <Stack.Screen options={{ gestureEnabled: viewingMovie === null }} />
       <Board bar={bar} body={{ paddingBottom: insets.bottom + 100 }} refresh={refresh}>
         <View style={[styles.poster, { backgroundColor: color.raise }]}>
           <MontageBackdrop frames={frames} group={projectId} seed={montage.id} cycling={!failed} />
@@ -231,6 +234,9 @@ export default function MontageScreen() {
           />
         )}
       </ActionBar>
+      {viewingMovie ? (
+        <MovieViewer projectId={projectId} movieId={viewingMovie} onClose={() => goBack(router)} />
+      ) : null}
     </View>
   );
 }

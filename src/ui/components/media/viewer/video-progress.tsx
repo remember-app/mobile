@@ -1,6 +1,6 @@
 import { useEventListener } from 'expo';
 import type { VideoPlayer } from 'expo-video';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -11,6 +11,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { duration as formatClock } from '@/ui/format';
+import { Text } from '@/ui/kit/primitives/text';
 import { useTheme } from '@/ui/theme';
 
 import { clamp } from './geometry';
@@ -27,10 +29,22 @@ export function VideoProgress({ player, uri }: { player: VideoPlayer; uri: strin
   const shown = useSharedValue(0);
   const sliding = useRef(false);
   const wasPlaying = useRef(false);
+  const [clock, setClock] = useState({ elapsed: 0, total: 0 });
+  const lastClock = useRef({ elapsed: -1, total: -1 });
+
+  const updateClock = useCallback((elapsed: number, total: number) => {
+    const nextElapsed = Math.max(0, Math.floor(elapsed));
+    const nextTotal = Math.max(0, Math.floor(total));
+    if (lastClock.current.elapsed === nextElapsed && lastClock.current.total === nextTotal) return;
+    lastClock.current = { elapsed: nextElapsed, total: nextTotal };
+    setClock({ elapsed: nextElapsed, total: nextTotal });
+  }, []);
 
   useEventListener(player, 'timeUpdate', ({ currentTime, bufferedPosition }) => {
-    duration.value = player.duration > 0 ? player.duration : duration.value;
+    const total = player.duration > 0 ? player.duration : duration.value;
+    duration.value = total;
     if (bufferedPosition > 0) buffered.value = bufferedPosition;
+    updateClock(sliding.current ? shown.value : currentTime, total);
     if (sliding.current) return;
     shown.value = withTiming(currentTime, { duration: 100, easing: Easing.linear });
   });
@@ -39,23 +53,29 @@ export function VideoProgress({ player, uri }: { player: VideoPlayer; uri: strin
     shown.value = 0;
     buffered.value = 0;
     duration.value = 0;
-  }, [shown, buffered, duration, uri]);
+    lastClock.current = { elapsed: -1, total: -1 };
+    updateClock(0, 0);
+  }, [shown, buffered, duration, uri, updateClock]);
 
   useEffect(() => {
     const timer = setInterval(() => {
       if (player.duration > 0) duration.value = player.duration;
       const position = player.bufferedPosition;
       if (position > 0) buffered.value = position;
+      if (!sliding.current) {
+        updateClock(player.currentTime, player.duration > 0 ? player.duration : duration.value);
+      }
     }, 250);
     return () => clearInterval(timer);
-  }, [player, duration, buffered]);
+  }, [player, duration, buffered, updateClock]);
 
   const seek = useCallback(
     (time: number) => {
       player.currentTime = time;
       buffered.value = Math.min(buffered.value, time);
+      updateClock(time, player.duration > 0 ? player.duration : duration.value);
     },
-    [player, buffered],
+    [player, buffered, duration, updateClock],
   );
 
   const begin = useCallback(() => {
@@ -113,6 +133,14 @@ export function VideoProgress({ player, uri }: { player: VideoPlayer; uri: strin
           width.value = event.nativeEvent.layout.width;
         }}
       >
+        <View pointerEvents="none" style={styles.times}>
+          <Text role="metaSm" maxFontSizeMultiplier={1} style={styles.time}>
+            {formatClock(clock.elapsed)}
+          </Text>
+          <Text role="metaSm" maxFontSizeMultiplier={1} style={styles.time}>
+            {clock.total > 0 ? `-${formatClock(Math.max(0, clock.total - clock.elapsed))}` : ''}
+          </Text>
+        </View>
         <View style={styles.rail} />
         <Animated.View style={[styles.bar, styles.loaded, loaded]} />
         <Animated.View style={[styles.bar, { backgroundColor: color.onFill }, fill]} />
@@ -127,6 +155,20 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 32,
     justifyContent: 'center',
+  },
+  times: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: -2,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  time: {
+    fontSize: 10,
+    lineHeight: 11,
+    color: '#FFFFFF',
+    opacity: 0.72,
   },
   rail: {
     position: 'absolute',

@@ -9,6 +9,7 @@ import { isOnline, subscribeConnection } from '@/functionality/network/network';
 import { hydrateMembers } from '@/functionality/project/members';
 import { hydrateProjects, loadProjects } from '@/functionality/project/projects';
 import { registerPush } from '@/functionality/push/push';
+import { hydrateVideoMuted } from '@/functionality/settings/sound';
 import { hydrateOwnSongs } from '@/functionality/song/mine';
 import { hydrateLibrarySongs, hydrateProjectSongs } from '@/functionality/song/songs';
 import { pump } from '@/functionality/upload/queue';
@@ -58,7 +59,7 @@ export function hydrateProject(projectId: ProjectId): void {
 export async function startApp(): Promise<void> {
   hydrateGlobal();
   void setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);
-  await restoreSession();
+  await Promise.all([restoreSession(), hydrateVideoMuted()]);
   const session = sessionState();
   if ('token' in session) {
     wire();

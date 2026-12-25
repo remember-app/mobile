@@ -226,6 +226,12 @@ export {
 export { readLanguage, writeLanguage } from './settings/language';
 export { readLastEmail, writeLastEmail } from './settings/last-email';
 export {
+  hydrateVideoMuted,
+  setVideoMuted,
+  subscribeVideoMuted,
+  videoMutedState,
+} from './settings/sound';
+export {
   copyInviteLink,
   copyText,
   inviteLink,

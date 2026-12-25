@@ -60,6 +60,7 @@ import { useMediaInfo } from '@/ui/components/media/info/media-info';
 import type { Photo } from '@/ui/components/media/photo-grid';
 import { tileOf } from '@/ui/components/media/photo-item';
 import type { TileUpload } from '@/ui/components/media/photo-tile';
+import { MovieViewer } from '@/ui/components/movie/movie-viewer';
 import { DuplicateThreshold } from '@/ui/components/project/duplicate-threshold';
 import { ProjectHeader } from '@/ui/components/project/project-header';
 import type { ProjectNotification } from '@/ui/components/project/project-notifications';
@@ -112,6 +113,7 @@ export default function ProjectScreen() {
     onIndex: onViewerIndex,
   } = useGalleryViewer();
   const [selecting, setSelecting] = useState(false);
+  const [viewingMovie, setViewingMovie] = useState<string | null>(null);
   const [duplicatesOn, setDuplicatesOn] = useState(false);
   const [duplicateThreshold, setDuplicateThreshold] = useState(10);
   // Все кадры воспоминания, а не только загруженная страница: подбор идёт по ним.
@@ -578,7 +580,9 @@ export default function ProjectScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ gestureEnabled: open === null && !selecting }} />
+      <Stack.Screen
+        options={{ gestureEnabled: open === null && !selecting && viewingMovie === null }}
+      />
       <View style={styles.root}>
         <GalleryScreen
           photos={photos}
@@ -603,16 +607,6 @@ export default function ProjectScreen() {
             else selection.deselect(photo.id);
           }}
           onLoadMore={() => void loadMoreGallery(projectId)}
-          refresh={() =>
-            Promise.allSettled([
-              loadProjects(true),
-              loadGallery(projectId, true),
-              loadLabels(projectId, true),
-              loadMembers(projectId, true),
-              loadMontages(projectId, true),
-              loadMovies(projectId, true),
-            ])
-          }
           padding={{ top: edge, bottom }}
           selection={selection}
           hud={{
@@ -724,6 +718,7 @@ export default function ProjectScreen() {
                 onMembers={() =>
                   router.navigate({ pathname: '/project/[id]/info', params: { id: projectId } })
                 }
+                onMovie={setViewingMovie}
               />
             </BlurBar>
           )}
@@ -747,6 +742,13 @@ export default function ProjectScreen() {
             )
           }
         />
+        {viewingMovie ? (
+          <MovieViewer
+            projectId={projectId}
+            movieId={viewingMovie}
+            onClose={() => setViewingMovie(null)}
+          />
+        ) : null}
       </View>
     </>
   );

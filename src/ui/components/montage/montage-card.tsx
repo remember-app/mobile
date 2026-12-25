@@ -19,19 +19,7 @@ import { stageLabel } from './stages';
 
 type AppRouter = ReturnType<typeof useRouter>;
 
-export function openMontage(
-  router: AppRouter,
-  projectId: ProjectId,
-  montage: Montage,
-  movie?: Movie,
-): void {
-  if (montage.status === 'done' && movie) {
-    router.navigate({
-      pathname: '/project/[id]/movies',
-      params: { id: projectId, movieId: movie.id },
-    });
-    return;
-  }
+export function openMontage(router: AppRouter, projectId: ProjectId, montage: Montage): void {
   router.navigate({
     pathname: '/project/[id]/montage/[montageId]',
     params: { id: projectId, montageId: montage.id },

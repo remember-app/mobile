@@ -38,10 +38,12 @@ import {
   subscribeSystemMedia,
   subscribeUploadStage,
   subscribeUploads,
+  subscribeVideoMuted,
   suggestionsState,
   systemMediaState,
   uploadDownloadProgress,
   uploadsState,
+  videoMutedState,
   watchMontages,
 } from '@/functionality';
 import type { ProjectId, ProjectItemId } from '@/types/id';
@@ -63,6 +65,7 @@ function useScoped<A, T>(
 }
 
 export const useSession = () => useStore(subscribeSession, sessionState);
+export const useVideoMuted = () => useStore(subscribeVideoMuted, videoMutedState);
 
 export function useAccount() {
   const session = useSession();
