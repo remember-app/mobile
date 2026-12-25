@@ -8,8 +8,12 @@ import { fileURLToPath } from 'node:url';
 // 3. expo-image сообщает об отсутствии локального кадра ошибкой, а не пустым результатом;
 // 4. expo-media-library не декодирует всё изображение только ради тегов EXIF;
 // 5. expo-media-library отдаёт в списке лайк;
-// 6. expo-media-library сообщает в JS о ходе скачивания оригинала из iCloud.
+// 6. expo-media-library сообщает в JS о ходе скачивания оригинала из iCloud;
+// 7. react-native-gesture-image-viewer отдаёт в renderContainer живую позицию страницы.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const PAGE_POSITION = '// remember: expose the live page position to renderContainer helpers';
+const PAGE_TYPES = '// remember: renderContainer helpers carry the live page position';
+const PAGE_HELPERS = '// remember: renderContainer helpers type includes the live page position';
 const PREVIEW = '// remember: show the fast photo-library preview while the final image loads';
 const LOCAL = '// remember: keep the grid preview local unless the source asks for the network';
 const MISSING = '// remember: report a missing local preview as an error instead of an empty result';
@@ -101,6 +105,68 @@ const targets = [
       '    videoOptions.progressHandler = { progress, _, _, _ in\n' +
       '      self.sendEvent("assetProgress", ["id": asset.localIdentifier, "progress": progress])\n' +
       '    }',
+  },
+  {
+    file: resolve(root, 'node_modules/react-native-gesture-image-viewer/src/GestureViewer.tsx'),
+    mark: PAGE_POSITION,
+    from: '  const control = useMemo(() => ({ dismiss: handleDismiss }), [handleDismiss]);',
+    to:
+      '  const control = useMemo(\n' +
+      '    () => ({ dismiss: handleDismiss, pagePosition: visualPage }),\n' +
+      '    [handleDismiss, visualPage],\n' +
+      '  );',
+  },
+  {
+    file: resolve(root, 'node_modules/react-native-gesture-image-viewer/lib/module/GestureViewer.js'),
+    mark: PAGE_POSITION,
+    from:
+      '  const control = useMemo(() => ({\n' +
+      '    dismiss: handleDismiss\n' +
+      '  }), [handleDismiss]);',
+    to:
+      '  const control = useMemo(() => ({\n' +
+      '    dismiss: handleDismiss,\n' +
+      '    pagePosition: visualPage\n' +
+      '  }), [handleDismiss, visualPage]);',
+  },
+  {
+    file: resolve(root, 'node_modules/react-native-gesture-image-viewer/src/types.ts'),
+    mark: PAGE_TYPES,
+    from: "import type { WithDecayConfig, WithTimingConfig } from 'react-native-reanimated';",
+    to: "import type { SharedValue, WithDecayConfig, WithTimingConfig } from 'react-native-reanimated';",
+  },
+  {
+    file: resolve(root, 'node_modules/react-native-gesture-image-viewer/src/types.ts'),
+    mark: PAGE_HELPERS,
+    from:
+      '  renderContainer?: (\n' +
+      '    children: React.ReactElement,\n' +
+      '    helpers: { dismiss: () => void },\n' +
+      '  ) => React.ReactElement;',
+    to:
+      '  renderContainer?: (\n' +
+      '    children: React.ReactElement,\n' +
+      '    helpers: { dismiss: () => void; pagePosition: SharedValue<number> },\n' +
+      '  ) => React.ReactElement;',
+  },
+  {
+    file: resolve(root, 'node_modules/react-native-gesture-image-viewer/lib/typescript/src/types.d.ts'),
+    mark: PAGE_TYPES,
+    from: "import type { WithDecayConfig, WithTimingConfig } from 'react-native-reanimated';",
+    to: "import type { SharedValue, WithDecayConfig, WithTimingConfig } from 'react-native-reanimated';",
+  },
+  {
+    file: resolve(root, 'node_modules/react-native-gesture-image-viewer/lib/typescript/src/types.d.ts'),
+    mark: PAGE_HELPERS,
+    from:
+      '    renderContainer?: (children: React.ReactElement, helpers: {\n' +
+      '        dismiss: () => void;\n' +
+      '    }) => React.ReactElement;',
+    to:
+      '    renderContainer?: (children: React.ReactElement, helpers: {\n' +
+      '        dismiss: () => void;\n' +
+      '        pagePosition: SharedValue<number>;\n' +
+      '    }) => React.ReactElement;',
   },
 ];
 

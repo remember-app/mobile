@@ -59,6 +59,7 @@ import { PhotoStrip, STRIP_PITCH } from './photo-strip';
 import { boxFor, mediaSize } from './viewer/geometry';
 import { verticalGestures } from './viewer/gestures';
 import { viewerLayout } from './viewer/layout';
+import { usePagerStrip } from './viewer/page-position';
 import { PhotoLayers } from './viewer/photo-layers';
 import { PhotoPage } from './viewer/photo-page';
 import { type ViewerScene, ViewerSceneContext } from './viewer/scene';
@@ -228,6 +229,13 @@ export function PhotoViewer({
   const [flightDone, setFlightDone] = useState(!grows);
   const [infoMounted, setInfoMounted] = useState(false);
   const [qualityOn, setQualityOn] = useState(!grows);
+  const renderContainer = usePagerStrip({
+    opening,
+    stripRef,
+    stripX,
+    stripActive,
+    ready: flightDone,
+  });
   const natural = knownNatural ?? flightDims;
   const hasNatural = natural !== null;
   const flightReady = !grows || hasNatural || flightFallback;
@@ -258,8 +266,6 @@ export function PhotoViewer({
   const photosRef = useRef(viewPhotos);
   photosRef.current = viewPhotos;
   const lastReported = useRef(opening);
-  const stripDragging = useRef(false);
-  const stripSynced = useRef(false);
   const sizes = useRef(new Map<string, { width: number; height: number }>());
   const flightDimsRef = useRef(false);
 
@@ -326,15 +332,6 @@ export function PhotoViewer({
     lastReported.current = index;
     onIndex?.(index);
   }, [index, onIndex]);
-
-  useEffect(() => {
-    if (!stripSynced.current) {
-      stripSynced.current = true;
-      return;
-    }
-    if (stripDragging.current) return;
-    stripRef.current?.scrollTo({ x: index * STRIP_PITCH, y: 0, animated: true });
-  }, [index]);
 
   useEffect(() => {
     if (info) return;
@@ -547,8 +544,14 @@ export function PhotoViewer({
     [controller],
   );
 
+  const pick = useCallback(
+    (next: number) => {
+      controller.goToIndex(next, { animated: true });
+    },
+    [controller],
+  );
+
   const handleScrolling = useCallback((value: boolean) => {
-    stripDragging.current = value;
     setScrolling(value);
   }, []);
 
@@ -621,6 +624,7 @@ export function PhotoViewer({
           width={width}
           height={height}
           renderItem={renderItem}
+          renderContainer={renderContainer}
           getItemKey={itemKey}
           getItemDimensions={itemDimensions}
           maxZoomScale={MAX_ZOOM}
@@ -631,7 +635,18 @@ export function PhotoViewer({
           onSingleTap={handleTap}
         />
       ) : null,
-    [viewerId, viewPhotos, opening, width, height, renderItem, info, handleTap, viewerMounted],
+    [
+      viewerId,
+      viewPhotos,
+      opening,
+      width,
+      height,
+      renderItem,
+      renderContainer,
+      info,
+      handleTap,
+      viewerMounted,
+    ],
   );
 
   const scene = useMemo<ViewerScene>(
@@ -873,6 +888,7 @@ export function PhotoViewer({
             scrollX={stripX}
             onScrolling={handleScrolling}
             onSettle={scrub}
+            onPick={pick}
           />
         </Animated.View>
       ) : null}

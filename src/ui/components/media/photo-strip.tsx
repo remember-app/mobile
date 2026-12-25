@@ -90,6 +90,7 @@ type Props = {
   scrollX: SharedValue<number>;
   onScrolling: (value: boolean) => void;
   onSettle: (index: number) => void;
+  onPick?: (index: number) => void;
 };
 
 export function PhotoStrip({
@@ -101,6 +102,7 @@ export function PhotoStrip({
   scrollX,
   onScrolling,
   onSettle,
+  onPick,
 }: Props) {
   const viewWidth = layout.stripWidth;
   const count = photos.length;
@@ -155,11 +157,15 @@ export function PhotoStrip({
   }, []);
 
   const select = (next: number) => {
-    moving.value = true;
     active.value = 0;
     setCenter(next);
-    scroller.current?.scrollTo({ x: next * STRIP_PITCH, y: 0, animated: true });
     onScrolling(false);
+    if (onPick) {
+      onPick(next);
+      return;
+    }
+    moving.value = true;
+    scroller.current?.scrollTo({ x: next * STRIP_PITCH, y: 0, animated: true });
     onSettle(next);
   };
 

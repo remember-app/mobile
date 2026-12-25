@@ -34,6 +34,7 @@ import type { Movie } from '@/models';
 import type { ProjectId } from '@/types/id';
 import { PhotoStrip, STRIP_PITCH } from '@/ui/components/media/photo-strip';
 import { viewerLayout } from '@/ui/components/media/viewer/layout';
+import { usePagerStrip } from '@/ui/components/media/viewer/page-position';
 import type { ViewerPhoto } from '@/ui/components/media/viewer/types';
 import {
   type ActiveVideo,
@@ -84,6 +85,7 @@ export function MovieViewer({
   const stripRef = useAnimatedRef<ScrollViewInstance>();
   const stripX = useSharedValue(opening * STRIP_PITCH);
   const stripActive = useSharedValue(0);
+  const renderContainer = usePagerStrip({ opening, stripRef, stripX, stripActive });
   const barFade = useSharedValue(1);
   const appear = useSharedValue(0);
   const [chrome, setChrome] = useState(true);
@@ -93,8 +95,6 @@ export function MovieViewer({
   const [scrolling, setScrolling] = useState(false);
   const [activeVideo, setActiveVideo] = useState<ActiveVideo | null>(null);
   const zoomedRef = useRef(false);
-  const stripDragging = useRef(false);
-  const stripSynced = useRef(false);
 
   const onZoom = useCallback(({ scale }: { scale: number }) => {
     const next = scale > 1.01;
@@ -116,15 +116,6 @@ export function MovieViewer({
 
   useEffect(() => {
     setSpeedMode(false);
-  }, [index]);
-
-  useEffect(() => {
-    if (!stripSynced.current) {
-      stripSynced.current = true;
-      return;
-    }
-    if (stripDragging.current) return;
-    stripRef.current?.scrollTo({ x: index * STRIP_PITCH, y: 0, animated: true });
   }, [index]);
 
   const leave = useCallback(() => {
@@ -149,8 +140,14 @@ export function MovieViewer({
     [controller],
   );
 
+  const pick = useCallback(
+    (next: number) => {
+      controller.goToIndex(next, { animated: true });
+    },
+    [controller],
+  );
+
   const handleScrolling = useCallback((value: boolean) => {
-    stripDragging.current = value;
     setScrolling(value);
   }, []);
 
@@ -242,6 +239,7 @@ export function MovieViewer({
           width={width}
           height={height}
           renderItem={renderItem}
+          renderContainer={renderContainer}
           getItemKey={movieKey}
           getItemDimensions={movieDimensions}
           maxZoomScale={MAX_ZOOM}
@@ -329,6 +327,7 @@ export function MovieViewer({
               scrollX={stripX}
               onScrolling={handleScrolling}
               onSettle={scrub}
+              onPick={pick}
             />
           </Animated.View>
         ) : null}
