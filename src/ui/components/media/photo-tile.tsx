@@ -33,6 +33,7 @@ import { Skeleton } from '@/ui/kit/primitives/skeleton';
 import { Text } from '@/ui/kit/primitives/text';
 import { radius, useTheme } from '@/ui/theme';
 import { LabelMark } from '../common/label';
+import { rememberTileSize, sourceKeyOf } from './viewer/tile-metrics';
 
 export type TileUpload = {
   localId?: string;
@@ -187,16 +188,6 @@ function DeriveGear({ spinning }: { spinning: boolean }) {
   );
 }
 
-/** Ключ источника: смена кадра в переиспользованной плитке снова включает заготовку. */
-function sourceKeyOf(source: ImageSource | string | null): string {
-  if (typeof source === 'string') return source;
-  if (Array.isArray(source)) return source.map(sourceKeyOf).join('|');
-  if (source !== null && typeof source === 'object' && 'uri' in source) {
-    return String(source.uri ?? '');
-  }
-  return '';
-}
-
 type Props = {
   id: string;
   group?: string | null;
@@ -216,6 +207,7 @@ type Props = {
   derive?: DeriveStatus | null;
   onPress: () => void;
   onLongPress?: () => void;
+  onPressIn?: () => void;
 };
 
 export function PhotoTile({
@@ -236,6 +228,7 @@ export function PhotoTile({
   derive,
   onPress,
   onLongPress,
+  onPressIn,
 }: Props) {
   const theme = useTheme();
   const chosen = selected === true;
@@ -259,6 +252,7 @@ export function PhotoTile({
   return (
     <Pressable
       onPress={onPress}
+      onPressIn={onPressIn}
       onLongPress={onLongPress}
       accessibilityRole={selected === undefined ? undefined : 'checkbox'}
       accessibilityState={selected === undefined ? undefined : { checked: chosen }}
@@ -273,7 +267,11 @@ export function PhotoTile({
           transition={120}
           cachePolicy={cachePolicy}
           recyclingKey={id}
-          onLoad={() => setLoadedKey(sourceKey)}
+          onLoad={(event) => {
+            setLoadedKey(sourceKey);
+            const { width, height } = event.source;
+            rememberTileSize(sourceKey, width, height);
+          }}
           onError={() => setFailedKey(sourceKey)}
         />
       ) : null}

@@ -132,10 +132,6 @@ export default function ProjectScreen() {
   };
   const { filters, setFilters } = useGalleryFilters();
   const media = useGalleryMedia(gallery.items);
-  // Снимок на момент открытия просмотрщика: крупная ссылка, пришедшая позже, не должна
-  // подменять картинку прямо во время анимации.
-  const mediaRef = useRef(media);
-  mediaRef.current = media;
   const selection = useGallerySelection<string>();
   const card = (width - space.s4 * 2 - space.s2 * 4) / 3;
 
@@ -339,14 +335,15 @@ export default function ProjectScreen() {
     selection,
   ]);
 
-  const viewerPhotos = useMemo<Photo[]>(() => {
-    if (open === null) return [];
-    const large = mediaRef.current.large;
-    return photos.map((photo) => ({
-      ...photo,
-      source: large[photo.id] ?? photo.preview ?? photo.source,
-    }));
-  }, [open === null, photos]);
+  const viewerPhotos = useMemo<Photo[]>(
+    () =>
+      photos.map((photo) => ({
+        ...photo,
+        preview: photo.source,
+        source: media.large[photo.id] ?? photo.source,
+      })),
+    [media.large, photos],
+  );
 
   const title = project?.title ?? t('project.title');
   const loading = !project || (gallery.status === 'loading' && gallery.items.length === 0);

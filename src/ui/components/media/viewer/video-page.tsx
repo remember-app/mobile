@@ -13,6 +13,7 @@ import {
 import { Image } from '@/ui/kit/primitives/image';
 
 import { boxFor, mediaSize } from './geometry';
+import { useViewerScene } from './scene';
 import type { ViewerPhoto } from './types';
 import { type ActiveVideo, useSpeedHold, useVideoPlayback, VideoLoading } from './video-controls';
 
@@ -20,10 +21,7 @@ type Props = {
   photo: ViewerPhoto;
   width: number;
   height: number;
-  muted: boolean;
-  speed: number;
-  active: boolean;
-  zoomed: boolean;
+  isActive: boolean;
   onSpeedChange: (value: boolean) => void;
   onActiveVideo: (video: ActiveVideo | null) => void;
   onDimensions?: (width: number, height: number) => void;
@@ -33,17 +31,19 @@ export function VideoPage({
   photo,
   width,
   height,
-  muted,
-  speed,
-  active,
-  zoomed,
+  isActive,
   onSpeedChange,
   onActiveVideo,
   onDimensions,
 }: Props) {
+  const scene = useViewerScene();
+  const active = isActive && (scene ? scene.videoActive : true);
+  const zoomed = scene?.zoomed ?? false;
+  const muted = scene?.muted ?? false;
+  const speed = scene?.speedMode ? 2 : 1;
   const [uri, setUri] = useState<string | null>(photo.playbackUrl ?? null);
   const retried = useRef(false);
-  const poster = photo.thumb ?? photo.source;
+  const poster = photo.preview ?? photo.thumb ?? photo.source;
   const box = boxFor(mediaSize(photo), width, height);
   const speedPress = useSpeedHold({ width, enabled: active && !zoomed, onSpeedChange });
 

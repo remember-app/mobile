@@ -63,9 +63,9 @@ function StripItem({ index, photo, lead, scrollX, expand, onSelect }: ItemProps)
     <Animated.View style={[styles.item, style]}>
       <Pressable onPress={() => onSelect(index)} style={styles.press}>
         <View style={styles.reveal}>
-          {(photo.thumb ?? photo.source) ? (
+          {(photo.preview ?? photo.thumb ?? photo.source) ? (
             <Image
-              source={photo.thumb ?? photo.source}
+              source={photo.preview ?? photo.thumb ?? photo.source}
               group={photo.projectId}
               style={styles.fill}
               contentFit="cover"
@@ -163,7 +163,7 @@ export function PhotoStrip({
     onSettle(next);
   };
 
-  const window = Math.ceil(viewWidth / STRIP_PITCH / 2) + 2;
+  const window = Math.ceil(viewWidth / STRIP_PITCH / 2) + 1;
   const from = Math.max(0, center - window);
   const to = Math.min(count - 1, center + window);
   const items = [];

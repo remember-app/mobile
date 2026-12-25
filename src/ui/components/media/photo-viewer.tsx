@@ -13,6 +13,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -30,6 +31,7 @@ import {
 import Animated, {
   Easing,
   type SharedValue,
+  useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
   useSharedValue,
@@ -49,16 +51,18 @@ import { confirmAction } from '@/ui/confirm';
 import { fullDay, time } from '@/ui/format';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { Avatar } from '@/ui/kit/primitives/avatar';
-import { Image } from '@/ui/kit/primitives/image';
 import { Text } from '@/ui/kit/primitives/text';
 import { photo, radius, space, useTheme } from '@/ui/theme';
 import { PhotoInfo } from './info/photo-info';
 import type { Rect } from './photo-grid';
 import { PhotoStrip, STRIP_PITCH } from './photo-strip';
-import { boxFor, mediaSize, targetFor } from './viewer/geometry';
+import { boxFor, mediaSize } from './viewer/geometry';
 import { verticalGestures } from './viewer/gestures';
 import { viewerLayout } from './viewer/layout';
+import { PhotoLayers } from './viewer/photo-layers';
 import { PhotoPage } from './viewer/photo-page';
+import { type ViewerScene, ViewerSceneContext } from './viewer/scene';
+import { sourceKeyOf, tileSizeOf } from './viewer/tile-metrics';
 import type { ViewerPhoto } from './viewer/types';
 import { type ActiveVideo, VideoControls } from './viewer/video-controls';
 import { VideoPage } from './viewer/video-page';
@@ -89,6 +93,20 @@ type Phase = 'entering' | 'open' | 'leaving';
 
 const HUD_GAP = 60;
 const MAX_ZOOM = 2.5;
+
+const TIMING = {
+  flight: 190,
+  dim: 170,
+  handoff: 65,
+  hud: 160,
+  qualityAt: 0.9,
+  sizeWait: 90,
+  closeBar: 110,
+  closeDim: 160,
+  closeHud: 100,
+  reveal: 150,
+  closeFlight: 160,
+} as const;
 
 const itemKey = (photo: ViewerPhoto) => photo.id;
 
@@ -165,7 +183,10 @@ export function PhotoViewer({
   // экран присылает новый onIndex со своим прямоугольником плитки.
   const opening = useRef(start).current;
   const openingPhoto = viewPhotos[opening];
-  const cover = openingPhoto?.source ?? null;
+  const cover = openingPhoto?.preview ?? openingPhoto?.source ?? null;
+  const openingSize = openingPhoto ? mediaSize(openingPhoto) : null;
+  const tileSize = cover ? tileSizeOf(sourceKeyOf(cover)) : null;
+  const knownNatural = openingPhoto?.video ? (openingSize ?? tileSize) : (tileSize ?? openingSize);
   const viewerId = useId();
   const controller = useGestureViewerController(viewerId);
   const viewerState = useGestureViewerState(viewerId);
@@ -175,7 +196,6 @@ export function PhotoViewer({
       : opening;
   const index = Math.max(0, liveIndex);
   const currentPhoto = viewPhotos[index];
-  const current = currentPhoto?.source ?? null;
   const [hdIndex, setHdIndex] = useState(-1);
   const [details, setDetails] = useState<Record<string, string>>({});
   const [originals, setOriginals] = useState<Record<string, string>>({});
@@ -203,10 +223,24 @@ export function PhotoViewer({
   const grows = Boolean(origin && cover);
   const canInfo = Boolean(renderInfo);
   const [phase, setPhase] = useState<Phase>(grows ? 'entering' : 'open');
+  const [flightDims, setFlightDims] = useState<{ width: number; height: number } | null>(null);
+  const [flightFallback, setFlightFallback] = useState(false);
+  const [flightDone, setFlightDone] = useState(!grows);
+  const [infoMounted, setInfoMounted] = useState(false);
+  const [qualityOn, setQualityOn] = useState(!grows);
+  const natural = knownNatural ?? flightDims;
+  const hasNatural = natural !== null;
+  const flightReady = !grows || hasNatural || flightFallback;
+  const viewerMounted = phase !== 'entering';
   const [chrome, setChrome] = useState(true);
   const ownReveal = useSharedValue(1);
   const reveal = outerReveal ?? ownReveal;
   const progress = useSharedValue(grows ? 0 : 1);
+  const dim = useSharedValue(grows ? 0 : 1);
+  const handoff = useSharedValue(1);
+  const ui = useSharedValue(grows ? 0 : 1);
+  const qualitySent = useSharedValue(!grows);
+  const infoMountSent = useSharedValue(false);
   // Верх просмотрщика живёт вместе с лентой: появляется на последней трети раскрытия,
   // гаснет сразу по началу закрытия — а не по мере движения пальца.
   const barFade = useSharedValue(1);
@@ -216,7 +250,6 @@ export function PhotoViewer({
   const fromSY = useSharedValue(1);
   const menuAnim = useSharedValue(0);
   const selectAnim = useSharedValue(selected === undefined ? 0 : 1);
-  const originalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leaving = useRef(false);
   const zoomedRef = useRef(false);
   const shownId = useRef(viewPhotos[start]?.id ?? null);
@@ -227,6 +260,8 @@ export function PhotoViewer({
   const lastReported = useRef(opening);
   const stripDragging = useRef(false);
   const stripSynced = useRef(false);
+  const sizes = useRef(new Map<string, { width: number; height: number }>());
+  const flightDimsRef = useRef(false);
 
   const onZoom = useCallback(({ scale }: { scale: number }) => {
     const next = scale > 1.01;
@@ -252,10 +287,6 @@ export function PhotoViewer({
   useEffect(() => {
     setMenuOpen(false);
     setOriginalProgress(null);
-    if (originalTimer.current) clearTimeout(originalTimer.current);
-    return () => {
-      if (originalTimer.current) clearTimeout(originalTimer.current);
-    };
   }, [currentPhoto?.id]);
 
   useEffect(() => {
@@ -321,28 +352,33 @@ export function PhotoViewer({
 
   useEffect(() => {
     const photo = viewPhotos[index];
-    const timer = setTimeout(() => {
-      if (leaving.current) return;
-      setHdIndex(index);
-      if (!photo || photo.video || !photo.projectId || originals[photo.id]) return;
-      const item = itemById(photo.projectId, photo.id);
-      if (!item) return;
-      const cached = cachedVariant(item, 'detail');
-      if (cached) {
-        if (!originals[photo.id]) setDetails((was) => ({ ...was, [photo.id]: cached }));
-        return;
-      }
-      void keepVariant(item, 'detail', DOWNLOAD_PRIORITY.focused).then((local) => {
-        // Поздний ответ не должен перерисовывать экран во время закрытия.
-        if (leaving.current) return;
-        if (local && !originals[photo.id]) setDetails((was) => ({ ...was, [photo.id]: local }));
-      });
-    }, 600);
-    return () => clearTimeout(timer);
+    if (!photo || photo.video || !photo.projectId || originals[photo.id]) return;
+    const item = itemById(photo.projectId, photo.id);
+    if (!item) return;
+    const cached = cachedVariant(item, 'detail');
+    if (cached) {
+      setDetails((was) => (was[photo.id] ? was : { ...was, [photo.id]: cached }));
+      return;
+    }
+    let live = true;
+    void keepVariant(item, 'detail', DOWNLOAD_PRIORITY.focused).then((local) => {
+      // Поздний ответ не должен перерисовывать экран во время закрытия.
+      if (!live || leaving.current || !local) return;
+      setDetails((was) => (was[photo.id] ? was : { ...was, [photo.id]: local }));
+    });
+    return () => {
+      live = false;
+    };
   }, [index, originals, viewPhotos]);
+
+  useEffect(() => {
+    if (!qualityOn) return;
+    setHdIndex(index);
+  }, [index, qualityOn]);
 
   // Соседние кадры готовим заранее: свайп в сторону и полоса миниатюр вокруг текущей.
   useEffect(() => {
+    if (phase !== 'open' || !flightDone) return;
     for (let offset = -stripSpan; offset <= stripSpan; offset += 1) {
       if (offset === 0) continue;
       const photo = viewPhotos[index + offset];
@@ -353,35 +389,111 @@ export function PhotoViewer({
       if (cachedVariant(item, variant)) continue;
       void keepVariant(item, variant, DOWNLOAD_PRIORITY.neighbor);
     }
-  }, [index, stripSpan, viewPhotos]);
+  }, [flightDone, index, phase, stripSpan, viewPhotos]);
 
   useEffect(() => () => setStatusBarHidden(false, 'fade'), []);
 
   useEffect(() => {
-    if (!grows) return;
-    const frame = requestAnimationFrame(() => {
-      progress.value = withTiming(
-        1,
-        { duration: 300, easing: Easing.out(Easing.cubic) },
-        (done) => {
-          if (done) scheduleOnRN(setPhase, 'open');
-        },
-      );
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [grows, progress]);
+    if (!grows || hasNatural || flightFallback) return;
+    const timer = setTimeout(() => setFlightFallback(true), TIMING.sizeWait);
+    return () => clearTimeout(timer);
+  }, [flightFallback, grows, hasNatural]);
 
-  const targetLeft = origin?.x ?? 0;
-  const targetTop = origin?.y ?? 0;
-  const enter = targetFor(openingPhoto, width, height);
-  const exit = targetFor(currentPhoto, width, height);
+  useAnimatedReaction(
+    () => lift.value,
+    (value) => {
+      if (value > 0 && !infoMountSent.value) {
+        infoMountSent.value = true;
+        scheduleOnRN(setInfoMounted, true);
+      }
+    },
+  );
+
+  const showQuality = useCallback(() => {
+    setQualityOn(true);
+    setHdIndex(indexRef.current);
+  }, []);
+  const arrive = useCallback(() => {
+    setPhase('open');
+  }, []);
+  const finishHandoff = useCallback(() => {
+    setFlightDone(true);
+  }, []);
+  // Качество начинаем проявлять чуть раньше прилёта, чтобы к моменту остановки
+  // полноразмерный кадр уже проступил и в летящем слое, и под ним.
+  useAnimatedReaction(
+    () => progress.value,
+    (value) => {
+      if (!qualitySent.value && value >= TIMING.qualityAt) {
+        qualitySent.value = true;
+        scheduleOnRN(showQuality);
+      }
+    },
+  );
+
+  useEffect(() => {
+    if (!flightDone || !grows) return;
+    ui.value = withTiming(1, { duration: TIMING.hud, easing: Easing.out(Easing.quad) });
+  }, [flightDone, grows, ui]);
+
+  // Стартуем до первой отрисовки и кривой с ненулевой начальной скоростью: кадр
+  // трогается сразу на отпускании, без паузы на разгон.
+  useLayoutEffect(() => {
+    if (!grows || !flightReady) return;
+    progress.value = withTiming(
+      1,
+      { duration: TIMING.flight, easing: Easing.out(Easing.quad) },
+      (done) => {
+        if (done) scheduleOnRN(arrive);
+      },
+    );
+    dim.value = withTiming(1, { duration: TIMING.dim, easing: Easing.out(Easing.quad) });
+  }, [arrive, dim, flightReady, grows, progress]);
+
+  useEffect(() => {
+    if (phase !== 'open' || !grows || flightDone) return;
+    handoff.value = withTiming(
+      0,
+      { duration: TIMING.handoff, easing: Easing.out(Easing.quad) },
+      (done) => {
+        if (done) scheduleOnRN(finishHandoff);
+      },
+    );
+  }, [finishHandoff, flightDone, grows, handoff, phase]);
+
+  const openingId = openingPhoto?.id ?? null;
+  const openingHd = openingPhoto?.video
+    ? null
+    : (openingPhoto?.original ?? (openingId ? details[openingId] : null) ?? null);
+
+  const enterNatural = natural;
+  const enterBox = boxFor(enterNatural, width, height);
+  const enter = {
+    left: (width - enterBox.width) / 2,
+    top: (height - enterBox.height) / 2,
+    width: enterBox.width,
+    height: enterBox.height,
+  };
+  const exitNatural = currentPhoto
+    ? (sizes.current.get(currentPhoto.id) ?? mediaSize(currentPhoto))
+    : null;
+  const exitBox = boxFor(exitNatural, width, height);
+  const exit = {
+    left: (width - exitBox.width) / 2,
+    top: (height - exitBox.height) / 2,
+    width: exitBox.width,
+    height: exitBox.height,
+  };
 
   const leave = useCallback(() => {
+    if (leaving.current) return;
     leaving.current = true;
-    barFade.value = withTiming(0, { duration: 150 });
-    reveal.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
+    barFade.value = withTiming(0, { duration: TIMING.closeBar });
+    dim.value = withTiming(0, { duration: TIMING.closeDim, easing: Easing.out(Easing.quad) });
+    ui.value = withTiming(0, { duration: TIMING.closeHud, easing: Easing.in(Easing.quad) });
+    reveal.value = withTiming(1, { duration: TIMING.reveal, easing: Easing.out(Easing.cubic) });
     onCloseStart?.();
-    if (!origin || phase === 'leaving') {
+    if (!origin) {
       onClose();
       return;
     }
@@ -392,10 +504,27 @@ export function PhotoViewer({
     fromSY.value = shrink;
     flight.value = 0;
     setPhase('leaving');
-    flight.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) }, (done) => {
-      if (done) scheduleOnRN(onClose);
-    });
-  }, [barFade, dragY, flight, fromSX, fromSY, fromY, onClose, onCloseStart, origin, phase, reveal]);
+    flight.value = withTiming(
+      1,
+      { duration: TIMING.closeFlight, easing: Easing.out(Easing.quad) },
+      (done) => {
+        if (done) scheduleOnRN(onClose);
+      },
+    );
+  }, [
+    barFade,
+    dim,
+    dragY,
+    flight,
+    fromSX,
+    fromSY,
+    fromY,
+    onClose,
+    onCloseStart,
+    origin,
+    reveal,
+    ui,
+  ]);
 
   const { openInfo, closeInfo, dismiss } = verticalGestures({
     height,
@@ -423,59 +552,105 @@ export function PhotoViewer({
     setScrolling(value);
   }, []);
 
+  const activeVideoRef = useRef(activeVideo);
+  activeVideoRef.current = activeVideo;
   const handleTap = useCallback(
     (event: { item: ViewerPhoto; x: number; y: number }) => {
-      if (event.item.video && activeVideo) {
+      if (event.item.video && activeVideoRef.current) {
         const insideX = event.x > width * 0.4 && event.x < width * 0.6;
         const insideY = event.y > height * 0.4 && event.y < height * 0.6;
         if (insideX && insideY) {
-          activeVideo.toggle();
+          activeVideoRef.current.toggle();
           return;
         }
       }
       setChrome((shown) => !shown);
     },
-    [activeVideo, height, width],
+    [height, width],
   );
 
-  const renderItem = (
-    photo: ViewerPhoto,
-    at: number,
-    { isActive, setItemDimensions }: GestureViewerRenderItemInfo,
-  ) => {
-    const onDimensions = (w: number, h: number) => setItemDimensions({ width: w, height: h });
-    if (photo.video) {
+  const renderItem = useCallback(
+    (
+      photo: ViewerPhoto,
+      at: number,
+      { isActive, setItemDimensions }: GestureViewerRenderItemInfo,
+    ) => {
+      const onDimensions = (w: number, h: number) => {
+        sizes.current.set(photo.id, { width: w, height: h });
+        setItemDimensions({ width: w, height: h });
+      };
+      if (photo.video) {
+        return (
+          <VideoPage
+            key={photo.id}
+            photo={photo}
+            width={width}
+            height={height}
+            isActive={isActive}
+            onSpeedChange={setSpeedMode}
+            onActiveVideo={setActiveVideo}
+            onDimensions={mediaSize(photo) ? undefined : onDimensions}
+          />
+        );
+      }
       return (
-        <VideoPage
+        <PhotoPage
           key={photo.id}
-          photo={photo}
-          width={width}
-          height={height}
-          muted={muted}
-          speed={speedMode ? 2 : 1}
+          photoId={photo.id}
+          at={at}
           active={isActive}
-          zoomed={zoomed}
-          onSpeedChange={setSpeedMode}
-          onActiveVideo={setActiveVideo}
-          onDimensions={mediaSize(photo) ? undefined : onDimensions}
+          original={photo.original}
+          preview={photo.preview ?? photo.source}
+          source={photo.source}
+          group={photo.projectId}
+          cloud={photo.cloud}
+          onDimensions={onDimensions}
         />
       );
-    }
-    return (
-      <PhotoPage
-        key={photo.id}
-        source={photo.source}
-        hd={at === hdIndex ? (photo.original ?? details[photo.id] ?? null) : null}
-        group={photo.projectId}
-        cloud={photo.cloud}
-        onDimensions={onDimensions}
-      />
-    );
-  };
+    },
+    [height, width],
+  );
+
+  const pager = useMemo(
+    () =>
+      viewerMounted ? (
+        <GestureViewer
+          id={viewerId}
+          data={viewPhotos as ViewerPhoto[]}
+          initialIndex={opening}
+          width={width}
+          height={height}
+          renderItem={renderItem}
+          getItemKey={itemKey}
+          getItemDimensions={itemDimensions}
+          maxZoomScale={MAX_ZOOM}
+          enablePinchZoom={!info}
+          enableDoubleTapZoom={!info}
+          dismiss={{ enabled: false }}
+          backdropStyle={styles.transparent}
+          onSingleTap={handleTap}
+        />
+      ) : null,
+    [viewerId, viewPhotos, opening, width, height, renderItem, info, handleTap, viewerMounted],
+  );
+
+  const scene = useMemo<ViewerScene>(
+    () => ({
+      details,
+      originals,
+      hdIndex,
+      qualityOn,
+      videoActive: phase === 'open' && flightDone,
+      muted,
+      speedMode,
+      zoomed,
+    }),
+    [details, flightDone, hdIndex, muted, originals, phase, qualityOn, speedMode, zoomed],
+  );
 
   const backdrop = useAnimatedStyle(() => {
     const drag = 1 - Math.min(Math.abs(dragY.value) / 300, 1);
-    return { opacity: Math.min(progress.value, drag) * (1 - flight.value) };
+    return { opacity: Math.min(dim.value, drag) };
   });
   const coverScale = Math.max(1, (height * 0.4) / Math.max(currentBox.height, 1));
   const coverY = -height * 0.3;
@@ -499,10 +674,7 @@ export function PhotoViewer({
     top: photoBottom + (height * 0.4 - photoBottom) * lift.value - 44,
     opacity: lift.value,
   }));
-  const barStyle = useAnimatedStyle(() => {
-    const appear = Math.max(0, Math.min(1, (progress.value - 0.6) / 0.4));
-    return { opacity: appear * barFade.value };
-  });
+  const barStyle = useAnimatedStyle(() => ({ opacity: ui.value * barFade.value }));
   const menuStyle = useAnimatedStyle(() => ({
     opacity: menuAnim.value,
     transform: [{ translateY: (1 - menuAnim.value) * -20 }],
@@ -512,60 +684,42 @@ export function PhotoViewer({
     transform: [{ translateX: (1 - selectAnim.value) * 20 }],
   }));
   const stripStyle = useAnimatedStyle(() => {
-    const appear = Math.max(0, Math.min(1, (progress.value - 0.6) / 0.4));
     const gone = Math.min(1, Math.max(0, (lift.value - 0.2) / 0.2));
-    return { opacity: appear * barFade.value * (1 - gone) };
+    return { opacity: ui.value * barFade.value * (1 - gone) };
   });
-  const growth = useAnimatedStyle(() => {
+  const flightStyle = useAnimatedStyle(() => {
     const t = progress.value;
-    const sx = origin ? origin.width / enter.width : 1;
-    const sy = origin ? origin.height / enter.height : 1;
-    const tx = origin ? origin.x - enter.left : 0;
-    const ty = origin ? origin.y - enter.top : 0;
+    const left0 = origin?.x ?? enter.left;
+    const top0 = origin?.y ?? enter.top;
+    const width0 = origin?.width ?? enter.width;
+    const height0 = origin?.height ?? enter.height;
     return {
-      transformOrigin: 'top left',
-      transform: [
-        { translateX: tx * (1 - t) },
-        { translateY: ty * (1 - t) },
-        { scaleX: sx + (1 - sx) * t },
-        { scaleY: sy + (1 - sy) * t },
-      ],
+      left: left0 + (enter.left - left0) * t,
+      top: top0 + (enter.top - top0) * t,
+      width: width0 + (enter.width - width0) * t,
+      height: height0 + (enter.height - height0) * t,
+      borderRadius: radius.tile * (1 - t),
     };
   });
-  const landing = useAnimatedStyle(() => {
+  const handoffStyle = useAnimatedStyle(() => ({ opacity: handoff.value }));
+  const closingStyle = useAnimatedStyle(() => {
+    const fly = flight.value;
     const sx = fromSX.value;
     const sy = fromSY.value;
-    const startX = (exit.width * (1 - sx)) / 2;
-    const startY = (exit.height * (1 - sy)) / 2 + fromY.value;
-    const endX = targetLeft - exit.left;
-    const endY = targetTop - exit.top;
-    const endSX = origin ? origin.width / exit.width : 1;
-    const endSY = origin ? origin.height / exit.height : 1;
-    const fly = flight.value;
+    const startLeft = exit.left + (exit.width * (1 - sx)) / 2;
+    const startTop = exit.top + (exit.height * (1 - sy)) / 2 + fromY.value;
+    const startWidth = exit.width * sx;
+    const startHeight = exit.height * sy;
+    const endLeft = origin?.x ?? exit.left;
+    const endTop = origin?.y ?? exit.top;
+    const endWidth = origin?.width ?? exit.width;
+    const endHeight = origin?.height ?? exit.height;
     return {
-      opacity: fly <= 0.9 ? 1 - fly / 0.9 : 0,
-      transformOrigin: 'top left',
-      transform: [
-        { translateX: startX + (endX - startX) * fly },
-        { translateY: startY + (endY - startY) * fly },
-        { scaleX: sx + (endSX - sx) * fly },
-        { scaleY: sy + (endSY - sy) * fly },
-      ],
-    };
-  });
-
-  const tileCover = origin ? Math.max(width / origin.width, height / origin.height) : 1;
-  const squareStartLeft = origin ? (width - origin.width * tileCover) / 2 : 0;
-  const squareStartTop = origin ? (height - origin.height * tileCover) / 2 : 0;
-  const square = useAnimatedStyle(() => {
-    const fly = flight.value;
-    const scale = tileCover + (1 - tileCover) * fly;
-    const left = squareStartLeft + (targetLeft - squareStartLeft) * fly;
-    const top = (squareStartTop + fromY.value) * (1 - fly) + targetTop * fly;
-    return {
-      opacity: Math.min(1, fly / 0.9),
-      transformOrigin: 'top left',
-      transform: [{ translateX: left }, { translateY: top }, { scale }],
+      left: startLeft + (endLeft - startLeft) * fly,
+      top: startTop + (endTop - startTop) * fly,
+      width: startWidth + (endWidth - startWidth) * fly,
+      height: startHeight + (endHeight - startHeight) * fly,
+      borderRadius: radius.tile * fly,
     };
   });
 
@@ -600,11 +754,8 @@ export function PhotoViewer({
     if (originalLoaded) {
       const local = originals[photo.id] ?? cachedOriginal;
       if (!local) return;
-      if (originalTimer.current) clearTimeout(originalTimer.current);
-      originalTimer.current = setTimeout(() => {
-        setDetails((was) => ({ ...was, [photo.id]: local }));
-        setHdIndex(index);
-      }, 600);
+      setDetails((was) => ({ ...was, [photo.id]: local }));
+      setHdIndex(index);
       return;
     }
     setOriginalProgress(0);
@@ -619,11 +770,8 @@ export function PhotoViewer({
       setOriginalProgress(null);
       if (!local) return;
       setOriginals((was) => ({ ...was, [photo.id]: local }));
-      if (originalTimer.current) clearTimeout(originalTimer.current);
-      originalTimer.current = setTimeout(() => {
-        setDetails((was) => ({ ...was, [photo.id]: local }));
-        setHdIndex(index);
-      }, 600);
+      setDetails((was) => ({ ...was, [photo.id]: local }));
+      setHdIndex(index);
     });
   };
 
@@ -637,22 +785,7 @@ export function PhotoViewer({
           style={[StyleSheet.absoluteFill, busy ? styles.off : null, viewerStyle]}
           pointerEvents={busy ? 'none' : 'auto'}
         >
-          <GestureViewer
-            id={viewerId}
-            data={viewPhotos as ViewerPhoto[]}
-            initialIndex={opening}
-            width={width}
-            height={height}
-            renderItem={renderItem}
-            getItemKey={itemKey}
-            getItemDimensions={itemDimensions}
-            maxZoomScale={MAX_ZOOM}
-            enablePinchZoom={!info}
-            enableDoubleTapZoom={!info}
-            dismiss={{ enabled: false }}
-            backdropStyle={styles.transparent}
-            onSingleTap={handleTap}
-          />
+          <ViewerSceneContext.Provider value={scene}>{pager}</ViewerSceneContext.Provider>
         </Animated.View>
       </GestureDetector>
       {phase === 'open' && currentPhoto?.video && activeVideo && chrome && !zoomed && !scrolling ? (
@@ -669,69 +802,58 @@ export function PhotoViewer({
           style={barStyle}
         />
       ) : null}
-      <Animated.View
-        style={[styles.info, { backgroundColor: panel }, infoStyle]}
-        pointerEvents={info ? 'auto' : 'none'}
-      >
-        <Animated.View style={[styles.fill, infoContentStyle]}>
-          <PhotoInfo lift={lift} onDismiss={() => setInfo(false)}>
-            {renderInfo?.(index)}
-          </PhotoInfo>
+      {infoMounted ? (
+        <Animated.View
+          style={[styles.info, { backgroundColor: panel }, infoStyle]}
+          pointerEvents={info ? 'auto' : 'none'}
+        >
+          <Animated.View style={[styles.fill, infoContentStyle]}>
+            <PhotoInfo lift={lift} onDismiss={() => setInfo(false)}>
+              {renderInfo?.(index)}
+            </PhotoInfo>
+          </Animated.View>
         </Animated.View>
-      </Animated.View>
-      {author && !currentPhoto?.video && !zoomed ? (
+      ) : null}
+      {flightDone && author && !currentPhoto?.video && !zoomed ? (
         <Animated.View style={[styles.author, authorStyle]} pointerEvents="none">
           <Avatar name={author} size={34} uri={authorAvatarUrl} />
         </Animated.View>
       ) : null}
-      {phase === 'entering' && cover ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.flight,
-            { left: enter.left, top: enter.top, width: enter.width, height: enter.height },
-            growth,
-          ]}
-        >
-          <Image
-            source={cover}
+      {cover && !flightDone && (phase === 'entering' || phase === 'open') ? (
+        <Animated.View pointerEvents="none" style={[styles.flight, flightStyle, handoffStyle]}>
+          <PhotoLayers
+            preview={openingPhoto?.preview}
+            source={openingPhoto?.source}
+            hd={openingHd}
             group={openingPhoto?.projectId}
-            style={StyleSheet.absoluteFill}
-            contentFit="contain"
+            fit="cover"
+            quality={qualityOn}
+            onDimensions={(w, h) => {
+              if (openingId) sizes.current.set(openingId, { width: w, height: h });
+              if (knownNatural || flightFallback || flightDimsRef.current) return;
+              flightDimsRef.current = true;
+              setFlightDims({ width: w, height: h });
+            }}
           />
         </Animated.View>
       ) : null}
-      {phase === 'leaving' && current ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.flight,
-            { left: exit.left, top: exit.top, width: exit.width, height: exit.height },
-            landing,
-          ]}
-        >
-          <Image
-            source={current}
-            group={currentPhoto?.projectId}
-            style={StyleSheet.absoluteFill}
-            contentFit="contain"
+      {phase === 'leaving' && currentPhoto && origin ? (
+        <Animated.View pointerEvents="none" style={[styles.flight, closingStyle]}>
+          <PhotoLayers
+            preview={currentPhoto.preview}
+            source={currentPhoto.source}
+            hd={
+              currentPhoto.video
+                ? null
+                : (currentPhoto.original ?? details[currentPhoto.id] ?? null)
+            }
+            group={currentPhoto.projectId}
+            fit="cover"
+            instant
           />
         </Animated.View>
       ) : null}
-      {phase === 'leaving' && current && origin ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.square, { width: origin.width, height: origin.height }, square]}
-        >
-          <Image
-            source={current}
-            group={currentPhoto?.projectId}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-          />
-        </Animated.View>
-      ) : null}
-      {chrome && !zoomed && viewPhotos.length > 1 ? (
+      {flightDone && chrome && !zoomed && viewPhotos.length > 1 ? (
         <Animated.View
           pointerEvents={info || phase !== 'open' ? 'none' : 'auto'}
           style={[
@@ -774,7 +896,7 @@ export function PhotoViewer({
           </View>
         </View>
       ) : null}
-      {chrome && !zoomed && !info ? (
+      {flightDone && chrome && !zoomed && !info ? (
         <Animated.View
           pointerEvents={phase === 'open' ? 'box-none' : 'none'}
           style={[StyleSheet.absoluteFill, barStyle]}
@@ -901,6 +1023,7 @@ const styles = StyleSheet.create({
   },
   flight: {
     position: 'absolute',
+    overflow: 'hidden',
   },
   info: {
     position: 'absolute',
@@ -981,12 +1104,5 @@ const styles = StyleSheet.create({
   progressFill: {
     height: 4,
     borderRadius: 2,
-  },
-  square: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    overflow: 'hidden',
-    borderRadius: radius.tile,
   },
 });

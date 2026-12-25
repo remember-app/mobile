@@ -37,6 +37,7 @@ export function viewerOf(item: Item, media?: GalleryMedia): ViewerPhoto {
   return {
     id: item.id,
     projectId: item.projectId,
+    preview: itemThumb(item),
     source: large ?? middle ?? small,
     thumb: small ?? middle,
     original: null,
@@ -67,6 +68,7 @@ export function deviceViewerOf(asset: DeviceAsset): ViewerPhoto {
   const video = asset.kind === 'video';
   return {
     id: asset.id,
+    preview: previewSourceOf(asset),
     source: asset.uri,
     thumb: asset.uri,
     cloud: asset.uri.startsWith('ph://'),

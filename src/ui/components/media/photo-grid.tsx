@@ -16,8 +16,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { cachedUrl, DOWNLOAD_PRIORITY, keepUrl } from '@/integrations/files/media-cache';
 import type { DeriveStatus } from '@/models';
-import { radius, useTheme } from '@/ui/theme';
-
+import { useTheme } from '@/ui/theme';
 import {
   cellPoint,
   cellPosition,
@@ -26,7 +25,6 @@ import {
   rangeBounds,
 } from './grid-geometry';
 import { PhotoTile, type TileUpload } from './photo-tile';
-
 export const PHOTO_COLUMNS = 3;
 
 // Жест выбора срабатывает при боковом движении и уступает обычной прокрутке при вертикальном.
@@ -157,6 +155,7 @@ export function PhotoGrid({
   const pitch = width / PHOTO_COLUMNS;
   const list = useRef<FlashListRef<ListItem>>(null);
   const cells = useRef(new Map<string, ComponentRef<typeof View> | null>());
+  const prepared = useRef(new Map<string, Rect>());
   const visibleRange = useRef<{ min: number; max: number } | null>(null);
   const hiddenRef = useRef(false);
   hiddenRef.current = blankIndex !== null;
@@ -478,8 +477,26 @@ export function PhotoGrid({
     };
   }, [blankIndex, layout, measureRef, photos]);
 
+  // Прямоугольник плитки читаем в фоне ещё на касании: на отпускании он уже готов,
+  // и просмотрщик открывается без лишнего нативного запроса на критическом пути.
+  const prepareTile = (photo: Photo) => {
+    const key = keyOf(photo);
+    const node = cells.current.get(key);
+    if (!node) return;
+    node.measureInWindow((x, y, w, h) => {
+      prepared.current.set(key, { x, y, width: w - PHOTO_GAP, height: h - PHOTO_GAP });
+    });
+  };
+
   const openTile = (index: number, photo: Photo) => {
-    const node = cells.current.get(keyOf(photo));
+    const key = keyOf(photo);
+    const known = prepared.current.get(key);
+    if (known) {
+      prepared.current.delete(key);
+      onOpen(index, known);
+      return;
+    }
+    const node = cells.current.get(key);
     if (!node) {
       onOpen(index);
       return;
@@ -501,7 +518,6 @@ export function PhotoGrid({
         <FlashList
           ref={list}
           data={layout.data}
-          extraData={blankIndex}
           numColumns={PHOTO_COLUMNS}
           keyExtractor={(item) => item.key}
           inverted
@@ -536,50 +552,43 @@ export function PhotoGrid({
                 }}
                 style={{ height: pitch, paddingRight: PHOTO_GAP, paddingBottom: PHOTO_GAP }}
               >
-                {/* Плитка под просмотрщиком остаётся смонтированной: иначе на возврате
-                    картинка создаётся заново и возврат дёргается. */}
+                {/* Плитка остаётся видимой под просмотрщиком: с неё взлетает кадр,
+                    и он же садится обратно на её место. */}
                 <View style={styles.cell}>
-                  <View
-                    pointerEvents={index === blankIndex ? 'none' : 'auto'}
-                    style={[styles.cell, index === blankIndex ? styles.off : null]}
-                  >
-                    <PhotoTile
-                      id={item.key}
-                      group={photo.projectId}
-                      source={photo.source}
-                      upload={photo.upload}
-                      selected={photo.selected}
-                      required={photo.required}
-                      onRequire={onRequire ? () => onRequire(index) : undefined}
-                      accent={photo.accent}
-                      frameColor={photo.frameColor}
-                      note={photo.note}
-                      author={photo.author}
-                      authorAvatarUrl={photo.authorAvatarUrl}
-                      labelColors={photo.labelColors}
-                      localOnly={photo.localOnly}
-                      derive={photo.derive}
-                      onPress={() => {
-                        if (selecting && onSelect) {
-                          onSelect(index, photo.selected !== true);
-                          return;
-                        }
+                  <PhotoTile
+                    id={item.key}
+                    group={photo.projectId}
+                    source={photo.source}
+                    upload={photo.upload}
+                    selected={photo.selected}
+                    required={photo.required}
+                    onRequire={onRequire ? () => onRequire(index) : undefined}
+                    accent={photo.accent}
+                    frameColor={photo.frameColor}
+                    note={photo.note}
+                    author={photo.author}
+                    authorAvatarUrl={photo.authorAvatarUrl}
+                    labelColors={photo.labelColors}
+                    localOnly={photo.localOnly}
+                    derive={photo.derive}
+                    onPressIn={() => prepareTile(photo)}
+                    onPress={() => {
+                      if (selecting && onSelect) {
+                        onSelect(index, photo.selected !== true);
+                        return;
+                      }
+                      openTile(index, photo);
+                    }}
+                    onLongPress={() => {
+                      if (selecting) {
                         openTile(index, photo);
-                      }}
-                      onLongPress={() => {
-                        if (selecting) {
-                          openTile(index, photo);
-                          return;
-                        }
-                        if (!onSelect || !onSelectingChange || photo.upload) return;
-                        onSelectingChange(true);
-                        onSelect(index, true);
-                      }}
-                    />
-                  </View>
-                  {index === blankIndex ? (
-                    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.blank]} />
-                  ) : null}
+                        return;
+                      }
+                      if (!onSelect || !onSelectingChange || photo.upload) return;
+                      onSelectingChange(true);
+                      onSelect(index, true);
+                    }}
+                  />
                 </View>
               </View>
             );
@@ -606,14 +615,7 @@ const styles = StyleSheet.create({
   list: {
     flex: 1,
   },
-  blank: {
-    backgroundColor: '#000000',
-    borderRadius: radius.tile,
-  },
   cell: {
     flex: 1,
-  },
-  off: {
-    opacity: 0,
   },
 });
