@@ -61,6 +61,8 @@ const BRAND_RISE_MS = 900;
 const PHOTO_IN_MS = 1000;
 const AUTO_BUTTON_MS = 5000;
 const LOGO_SIZE = 80;
+const CAPTION_RAISE = space.s4;
+const CAPTION_CARD_SHIFT = (10 * (1 - 0.7)) / (1.4 - 0.7);
 type Phase = 'providers' | 'email' | 'invite' | 'code' | 'username';
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -472,8 +474,19 @@ export default function OnboardingScreen() {
   }));
 
   const captionStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(step.value, [0.7, 1.4], [1, 0], Extrapolation.CLAMP),
-    transform: [{ translateY: interpolate(step.value, [0.7, 1.4], [0, 10], Extrapolation.CLAMP) }],
+    left: interpolate(step.value, [0, 1, 2], [space.s7, space.s4, space.s4], Extrapolation.CLAMP),
+    right: interpolate(step.value, [0, 1, 2], [space.s7, space.s4, space.s4], Extrapolation.CLAMP),
+    opacity: interpolate(step.value, [1, 1.4], [1, 0], Extrapolation.CLAMP),
+    transform: [
+      {
+        translateY: interpolate(
+          step.value,
+          [0, 1, 2],
+          [-CAPTION_RAISE, CAPTION_CARD_SHIFT, CAPTION_CARD_SHIFT + 10],
+          Extrapolation.CLAMP,
+        ),
+      },
+    ],
   }));
 
   const actionStyle = useAnimatedStyle(() => ({
@@ -677,12 +690,9 @@ const styles = StyleSheet.create({
   },
   caption: {
     position: 'absolute',
-    right: space.s4,
     bottom: space.s6,
-    left: space.s4,
   },
   captionText: {
-    textAlign: 'justify',
     textShadowColor: 'rgba(0,0,0,0.7)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 8,
