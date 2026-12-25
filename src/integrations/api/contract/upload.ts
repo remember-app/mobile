@@ -34,7 +34,7 @@ export type UploadsPageResponse = CursorPageResponse<UploadResponse>;
 
 export type StartUploadRequest = {
   kind: MediaKind;
-  sizeBytes: number;
+  sizeBytes?: number;
   fileName: string;
 };
 
@@ -43,6 +43,15 @@ export type CompleteUploadRequest = {
     part_number: number;
     etag: string;
   }[];
+};
+
+export type UploadPartUrlsRequest = {
+  from: number;
+  to: number;
+};
+
+export type UploadPartUrlsResponse = {
+  parts: string[];
 };
 
 export type UploadPlanResponse = {

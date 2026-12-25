@@ -2,12 +2,22 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, ChevronDown, ImageOff, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  Alert,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   beginUploadSession,
+  cancelAssetStream,
   type DeviceAsset,
   type DeviceCollection,
+  deviceAssetInCloud,
   deviceMediaAllowed,
   fillUpload,
   galleryState,
@@ -15,7 +25,6 @@ import {
   loadProjects,
   markSuspected,
   noteDownloadProgress,
-  previewSourceOf,
   promptContribution,
   refreshGalleryAll,
   removeUploads,
@@ -23,6 +32,8 @@ import {
   resolveDeviceAsset,
   setContribution,
   settleUploadSession,
+  startAssetStream,
+  startStreamUpload,
 } from '@/functionality';
 import type { Item } from '@/models';
 import type { ProjectId } from '@/types/id';
@@ -271,7 +282,7 @@ export default function PickScreen() {
     const reserved = reserveUploads(
       projectId,
       chosen.map((asset) => ({
-        previewUri: previewSourceOf(asset),
+        previewUri: asset.uri,
         fileName: asset.fileName,
         kind: asset.kind,
         capturedAt: asset.createdAt,
@@ -410,6 +421,41 @@ export default function PickScreen() {
               if (at >= chosen.length) return;
               const asset = chosen[at];
               const slot = reserved[at];
+              if (asset?.kind === 'video' && Platform.OS === 'ios') {
+                let cloud = false;
+                try {
+                  cloud = await deviceAssetInCloud(asset.id);
+                } catch {
+                  cloud = false;
+                }
+                if (cloud) {
+                  try {
+                    const started = await startAssetStream(asset.id, asset.fileName);
+                    if (
+                      slot &&
+                      startStreamUpload(slot.localId, {
+                        assetId: asset.id,
+                        streamId: started.id,
+                        uri: started.uri,
+                        fileName: asset.fileName,
+                        kind: asset.kind,
+                        capturedAt: asset.createdAt,
+                        durationSeconds: asset.duration,
+                      })
+                    ) {
+                      filled.add(slot.localId);
+                      continue;
+                    }
+                    cancelAssetStream(started.id);
+                    continue;
+                  } catch (error) {
+                    console.warn(
+                      `streaming the video ${asset.fileName} failed, falling back:`,
+                      error,
+                    );
+                  }
+                }
+              }
               let entry: Resolved | null = null;
               if (asset) {
                 try {
@@ -530,6 +576,10 @@ export default function PickScreen() {
               onIndex={onIndex}
               measureRef={measureTile}
               refresh={async () => {
+                if (datesOnly) {
+                  await loadRange();
+                  return;
+                }
                 const page = await loadDeviceAssets(undefined, PAGE, collection);
                 setAssets(page.assets);
                 setCursor(page.next);

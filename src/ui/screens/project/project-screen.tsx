@@ -10,7 +10,6 @@ import {
   clearContributionPrompt,
   createLabel,
   dismissDuplicate,
-  downloadItems,
   loadGallery,
   loadItem,
   loadLabels,
@@ -21,6 +20,7 @@ import {
   loadProjects,
   localKeyOf,
   localPreviewOf,
+  markProjectOpened,
   nearDuplicateExtras,
   onUploaded,
   refreshGalleryAll,
@@ -30,12 +30,12 @@ import {
   removeProjectUploads,
   removeUpload,
   retryDerive,
+  retryStorageBlocked,
   retryUpload,
   saveItemsToPhone,
   sendSuspected,
   setContribution,
-  shareItem,
-  shareText,
+  shareItems,
   uploadSessionOf,
 } from '@/functionality';
 import {
@@ -78,6 +78,8 @@ import {
   useMontages,
   useProjectCard,
   useProjects,
+  useSelectionTransfers,
+  useUploadStorageBlock,
   useUploads,
 } from '@/ui/hooks';
 import { ScreenLogoButton } from '@/ui/kit/chrome/backdrop';
@@ -85,6 +87,7 @@ import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { IconButton } from '@/ui/kit/controls/button';
 import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { Missing } from '@/ui/screens/chrome';
+import { offerUploadStorage } from '@/ui/storage-offer';
 import { space } from '@/ui/theme';
 
 const DERIVE_POLL_MS = 1000;
@@ -104,6 +107,7 @@ export default function ProjectScreen() {
   const members = useMembers(projectId);
   const montages = useMontages(projectId);
   const uploads = useUploads();
+  const storageBlock = useUploadStorageBlock(projectId);
   const avatar = useAvatar();
   const account = useAccount();
   const {
@@ -113,6 +117,7 @@ export default function ProjectScreen() {
     onIndex: onViewerIndex,
   } = useGalleryViewer();
   const [selecting, setSelecting] = useState(false);
+  const [batch, setBatch] = useState<'save' | 'share' | null>(null);
   const [viewingMovie, setViewingMovie] = useState<string | null>(null);
   const [duplicatesOn, setDuplicatesOn] = useState(false);
   const [duplicateThreshold, setDuplicateThreshold] = useState(10);
@@ -135,9 +140,16 @@ export default function ProjectScreen() {
   const { filters, setFilters } = useGalleryFilters();
   const media = useGalleryMedia(gallery.items);
   const selection = useGallerySelection<string>();
+  const selectedIds = useMemo(() => new Set(selection.list), [selection.list]);
+  const chosenItems = useMemo(
+    () => gallery.items.filter((item) => selectedIds.has(item.id)),
+    [gallery.items, selectedIds],
+  );
+  const transfers = useSelectionTransfers(chosenItems);
   const card = (width - space.s4 * 2 - space.s2 * 4) / 3;
 
   useEffect(() => {
+    markProjectOpened(projectId);
     void loadProjects();
     void loadGallery(projectId);
     void loadLabels(projectId).catch(() => undefined);
@@ -173,6 +185,15 @@ export default function ProjectScreen() {
     () => uploads.items.filter((upload) => upload.projectId === projectId),
     [uploads.items, projectId],
   );
+  useEffect(() => {
+    if (!storageBlock || storageBlock.projectId !== projectId) return;
+    offerUploadStorage(
+      projectId,
+      storageBlock.missing,
+      () => retryStorageBlocked(projectId),
+      () => router.navigate({ pathname: '/profile', params: { storage: '1' } }),
+    );
+  }, [projectId, router, storageBlock]);
   // Ход отправки меняется на каждую часть файла. Список кадров пересобирается только когда
   // меняется состав загрузок, иначе галерея перестраивается на каждый тик прогресса.
   const uploadsKey = pending
@@ -488,18 +509,22 @@ export default function ProjectScreen() {
       .then((items) => selection.replace(visibleOf(items).map((item) => item.id)))
       .catch(() => undefined);
   };
-  const chosen = () => gallery.items.filter((item) => selection.has(item.id));
   const saveSelected = async () => {
-    const items = chosen();
-    if (items.length === 0) return;
-    const result = await saveItemsToPhone(items);
-    selection.clear();
-    setSelecting(false);
-    Alert.alert(t('action.save'), t('project.saved', { count: result.saved }));
+    if (chosenItems.length === 0 || batch) return;
+    setBatch('save');
+    try {
+      const result = await saveItemsToPhone(chosenItems);
+      selection.clear();
+      setSelecting(false);
+      const lines = [t('project.saved', { count: result.saved })];
+      if (result.failed > 0) lines.push(t('project.saveFailed', { count: result.failed }));
+      Alert.alert(t('action.save'), lines.join('\n'));
+    } finally {
+      setBatch(null);
+    }
   };
   const deleteSelected = () => {
-    const items = chosen();
-    if (items.length === 0) return;
+    if (chosenItems.length === 0 || batch) return;
     confirmAction({
       confirm: t('action.delete'),
       destructive: true,
@@ -509,7 +534,7 @@ export default function ProjectScreen() {
         stopDuplicates();
         void removeItems(
           projectId,
-          items.map((item) => item.id),
+          chosenItems.map((item) => item.id),
         ).then(({ failed }) => {
           if (failed > 0) Alert.alert(t('action.delete'), t('project.deleteFailed', { failed }));
         });
@@ -518,8 +543,7 @@ export default function ProjectScreen() {
   };
   // Метка дублей появляется только здесь, по надобности, и содержимое кладётся в неё.
   const labelDuplicates = async () => {
-    const items = chosen();
-    if (items.length === 0) return;
+    if (chosenItems.length === 0 || batch) return;
     try {
       const label =
         labels.labels.find(isDuplicatesLabel) ??
@@ -530,7 +554,7 @@ export default function ProjectScreen() {
       await attachItems(
         projectId,
         label.id,
-        items.map((item) => item.id),
+        chosenItems.map((item) => item.id),
       );
       selection.clear();
       stopDuplicates();
@@ -539,21 +563,30 @@ export default function ProjectScreen() {
     }
   };
   const shareSelected = async () => {
-    const items = chosen();
-    if (items.length === 0) return;
-    if (items.length === 1) {
-      const [one] = items;
-      if (one) await shareItem(one);
-    } else {
-      const issued = await downloadItems(
-        projectId,
-        items.map((item) => item.id),
+    if (chosenItems.length === 0 || batch) return;
+    if (transfers.share.ready < chosenItems.length) {
+      Alert.alert(
+        t('action.share'),
+        t('media.shareProcessing', { count: chosenItems.length - transfers.share.ready }),
       );
-      const links = issued.map((link) => link.url);
-      if (links.length > 0) await shareText(links.join('\n'));
+      return;
     }
-    selection.clear();
-    setSelecting(false);
+    setBatch('share');
+    try {
+      const result = await shareItems(chosenItems);
+      if (result.outcome === 'shared') {
+        selection.clear();
+        setSelecting(false);
+        return;
+      }
+      if (result.outcome === 'processing') {
+        Alert.alert(t('action.share'), t('media.shareProcessing', { count: result.count }));
+        return;
+      }
+      Alert.alert(t('action.share'), t('media.shareFailed'));
+    } finally {
+      setBatch(null);
+    }
   };
   const pick = () => router.navigate({ pathname: '/project/[id]/pick', params: { id: projectId } });
   const create = () =>
@@ -591,6 +624,11 @@ export default function ProjectScreen() {
           onOpen={async (index, rect) => {
             const photo = photos[index];
             if (!photo) return;
+            const upload = pending.find((entry) => entry.localId === photo.id);
+            if (upload?.status === 'blocked') {
+              retryStorageBlocked(projectId);
+              return;
+            }
             if (photo.upload?.failed) {
               retryUpload(photo.id);
               return;
@@ -602,7 +640,7 @@ export default function ProjectScreen() {
           measureRef={measureTile}
           onSelect={(index, selected) => {
             const photo = photos[index];
-            if (!photo || photo.upload) return;
+            if (!photo || photo.upload || batch) return;
             if (selected) selection.select(photo.id);
             else selection.deselect(photo.id);
           }}
@@ -640,7 +678,7 @@ export default function ProjectScreen() {
                       label={t('project.duplicatesLabel')}
                       tone="surface"
                       size={52}
-                      disabled={selection.ids.size === 0}
+                      disabled={selection.ids.size === 0 || batch !== null}
                       onPress={() => void labelDuplicates()}
                     />
                     <IconButton
@@ -648,7 +686,7 @@ export default function ProjectScreen() {
                       label={t('action.delete')}
                       tone="surface"
                       size={52}
-                      disabled={selection.ids.size === 0}
+                      disabled={selection.ids.size === 0 || batch !== null}
                       onPress={deleteSelected}
                     />
                   </>
@@ -659,6 +697,7 @@ export default function ProjectScreen() {
                     tone="surface"
                     size={52}
                     on={allSelected}
+                    disabled={batch !== null}
                     onPress={toggleAll}
                   />
                 )}
@@ -668,6 +707,7 @@ export default function ProjectScreen() {
                   tone="surface"
                   size={52}
                   on={duplicatesOn}
+                  disabled={batch !== null}
                   onPress={toggleDuplicates}
                 />
               </>
@@ -686,6 +726,23 @@ export default function ProjectScreen() {
                   onSave={saveSelected}
                   onDelete={deleteSelected}
                   onShare={shareSelected}
+                  saving={
+                    batch === 'save'
+                      ? {
+                          progress: transfers.save.progress,
+                          label:
+                            transfers.save.progress < 1
+                              ? t('media.downloading')
+                              : t('media.saving'),
+                        }
+                      : undefined
+                  }
+                  sharing={
+                    batch === 'share'
+                      ? { progress: transfers.share.progress, label: t('media.preparing') }
+                      : undefined
+                  }
+                  disabled={batch !== null}
                 />
               ),
           }}

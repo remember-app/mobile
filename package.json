@@ -7,7 +7,11 @@
     "autolinking": {
       "buildFromSource": [
         "ExpoImage",
-        "ExpoMediaLibrary"
+        "ExpoMediaLibrary",
+        "ExpoSharing",
+        "expo-sharing",
+        "ExpoVideo",
+        "expo-video"
       ]
     }
   },

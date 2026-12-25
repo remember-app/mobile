@@ -75,11 +75,6 @@ export async function assetIsFavorite(id: string): Promise<boolean> {
   return info.isFavorite ?? false;
 }
 
-/** Адрес для плитки сетки: сетка просит только локальную миниатюру, без похода в iCloud. */
-export function previewSourceOf(asset: DeviceAsset): string {
-  return asset.uri.startsWith('ph://') ? `${asset.uri}?local=1` : asset.uri;
-}
-
 const EXIF_DATE = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/;
 const EXIF_ZONE = /^[+-]\d{2}:\d{2}$/;
 
@@ -149,6 +144,100 @@ function trackProgress(id: string, listener: ProgressListener): () => void {
     current.delete(listener);
     if (current.size === 0) progressListeners.delete(id);
   };
+}
+
+export function watchAssetProgress(id: string, listener: ProgressListener): () => void {
+  return trackProgress(id, listener);
+}
+
+/** Видео лежит только в iCloud: локального файла для чтения ещё нет. */
+export async function deviceAssetInCloud(id: string): Promise<boolean> {
+  const info = await MediaLibrary.getAssetInfoAsync(id, { shouldDownloadFromNetwork: false });
+  return info.isNetworkAsset === true || !info.localUri;
+}
+
+export type AssetStreamStart = { id: string; uri: string };
+export type AssetStreamState = { receivedBytes: number; done: boolean; error: string | null };
+
+type NativeStreamEvent = { id: string; receivedBytes: number; done: boolean; error: string };
+type NativeLibrary = {
+  startAssetStreamAsync?: (assetId: string, fileName: string) => Promise<AssetStreamStart>;
+  cancelAssetStream?: (streamId: string) => void;
+  addListener?: (name: string, listener: (event: unknown) => void) => unknown;
+};
+
+const streamStates = new Map<string, AssetStreamState>();
+const streamWatchers = new Map<string, Set<(state: AssetStreamState) => void>>();
+let streamSubscribed = false;
+
+function nativeLibrary(): NativeLibrary {
+  return requireNativeModule('ExpoMediaLibrary') as NativeLibrary;
+}
+
+function subscribeStreamEvents(): void {
+  if (streamSubscribed) return;
+  streamSubscribed = true;
+  try {
+    nativeLibrary().addListener?.('assetStream', (raw) => {
+      const event = raw as NativeStreamEvent;
+      const state: AssetStreamState = {
+        receivedBytes: event.receivedBytes,
+        done: event.done,
+        error: event.error || null,
+      };
+      streamStates.set(event.id, state);
+      for (const listener of streamWatchers.get(event.id) ?? []) listener(state);
+      if (event.done) streamWatchers.delete(event.id);
+    });
+  } catch (error) {
+    console.warn('photo-library asset streaming is unavailable:', error);
+  }
+}
+
+export async function startAssetStream(
+  assetId: string,
+  fileName: string,
+): Promise<AssetStreamStart> {
+  subscribeStreamEvents();
+  const native = nativeLibrary();
+  if (!native.startAssetStreamAsync)
+    throw new Error('photo-library asset streaming is unavailable');
+  const started = await native.startAssetStreamAsync(assetId, fileName);
+  if (!streamStates.has(started.id)) {
+    streamStates.set(started.id, { receivedBytes: 0, done: false, error: null });
+  }
+  return started;
+}
+
+export function assetStreamState(id: string): AssetStreamState | null {
+  return streamStates.get(id) ?? null;
+}
+
+export function watchAssetStream(
+  id: string,
+  listener: (state: AssetStreamState) => void,
+): () => void {
+  let watchers = streamWatchers.get(id);
+  if (!watchers) {
+    watchers = new Set();
+    streamWatchers.set(id, watchers);
+  }
+  watchers.add(listener);
+  const known = streamStates.get(id);
+  if (known) listener(known);
+  return () => {
+    watchers?.delete(listener);
+    if (watchers?.size === 0) streamWatchers.delete(id);
+  };
+}
+
+export function cancelAssetStream(id: string): void {
+  try {
+    nativeLibrary().cancelAssetStream?.(id);
+  } catch (error) {
+    console.warn(`asset stream ${id} could not be cancelled:`, error);
+  }
+  streamStates.delete(id);
 }
 
 export async function resolveDeviceAsset(

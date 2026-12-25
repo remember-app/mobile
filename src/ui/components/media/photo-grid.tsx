@@ -57,8 +57,8 @@ export type Photo = {
   authorAvatarUrl?: string | null;
   labelColors?: string[];
   capturedAt?: Date | null;
-  /** Кадр из фототеки: сетка просит только локальную миниатюру. */
-  localOnly?: boolean;
+  /** Кадр из фототеки: если превью не пришло, покажем облачко вместо пустой плитки. */
+  photoLibrary?: boolean;
   derive?: DeriveStatus | null;
 };
 
@@ -533,10 +533,13 @@ export function PhotoGrid({
             scrollRef.current = offset;
             const content = event.nativeEvent.contentSize.height;
             contentHeightRef.current = content;
-            // Список перевёрнут: его верх визуально — конец содержимого.
-            const max = Math.max(0, content - viewRef.current.height);
-            if (offset > max + PULL_DISTANCE) pullRef.current?.();
             onScroll?.(offset);
+          }}
+          onScrollEndDrag={(event) => {
+            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+            // Список перевёрнут: его верх визуально — конец содержимого.
+            const max = Math.max(0, contentSize.height - layoutMeasurement.height);
+            if (contentOffset.y > max + PULL_DISTANCE) pullRef.current?.();
           }}
           scrollEventThrottle={16}
           contentContainerStyle={{ paddingTop: bottomPad, paddingBottom: topPad }}
@@ -569,7 +572,7 @@ export function PhotoGrid({
                     author={photo.author}
                     authorAvatarUrl={photo.authorAvatarUrl}
                     labelColors={photo.labelColors}
-                    localOnly={photo.localOnly}
+                    photoLibrary={photo.photoLibrary}
                     derive={photo.derive}
                     onPressIn={() => prepareTile(photo)}
                     onPress={() => {

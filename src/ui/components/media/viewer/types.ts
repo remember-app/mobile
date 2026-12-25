@@ -1,5 +1,7 @@
 import type { ImageSource } from 'expo-image';
 
+import type { DeriveStatus } from '@/models';
+
 export type ViewerPhoto = {
   id: string;
   projectId?: string | null;
@@ -16,6 +18,7 @@ export type ViewerPhoto = {
   capturedAt?: Date | null;
   /** Кадр из фототеки, оригинал которого лежит в iCloud. */
   cloud?: boolean;
+  derive?: DeriveStatus | null;
 };
 
 export type Box = { width: number; height: number };

@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
-import { User } from 'lucide-react-native';
+import { CalendarDays, Clock, User } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -15,7 +15,7 @@ import {
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { loadAvatar, loadMoreProjects, loadProjects } from '@/functionality';
+import { loadAvatar, loadMoreProjects, loadProjects, setProjectSort } from '@/functionality';
 import type { ProjectCard as ProjectCardModel } from '@/models';
 import { ProjectCardSkeleton } from '@/ui/components/feedback/skeletons';
 import { ProjectCard } from '@/ui/components/project/project-card';
@@ -44,6 +44,7 @@ export default function HomeScreen() {
   const chrome = useSharedValue(1);
   const [chromeShown, setChromeShown] = useState(true);
   const shownRef = useRef(true);
+  const sortRef = useRef(state.sort);
 
   useEffect(() => {
     chrome.value = withTiming(chromeShown ? 1 : 0, { duration: 200 });
@@ -62,10 +63,11 @@ export default function HomeScreen() {
     opacity: chrome.value,
     transform: [{ translateY: (1 - chrome.value) * 96 }],
   }));
-  const profileStyle = useAnimatedStyle(() => ({
+  const topStyle = useAnimatedStyle(() => ({
     opacity: chrome.value,
     transform: [{ translateY: -(1 - chrome.value) * 72 }],
   }));
+  const byDate = state.sort === 'date';
 
   useEffect(() => {
     void loadProjects();
@@ -93,6 +95,14 @@ export default function HomeScreen() {
     if (before === 0 || cards.length <= before) return;
     list.current?.scrollToEnd({ animated: true });
   }, [cards.length]);
+
+  // После смены сортировки список снова встаёт вниз, туда, где начинается показ.
+  useEffect(() => {
+    if (sortRef.current === state.sort) return;
+    sortRef.current = state.sort;
+    const scroll = list.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined;
+    scroll?.scrollToEnd({ animated: false });
+  }, [state.sort]);
 
   return (
     <View style={styles.root}>
@@ -160,7 +170,19 @@ export default function HomeScreen() {
       <BlurBar edge="top" />
       <Animated.View
         pointerEvents={chromeShown ? 'box-none' : 'none'}
-        style={[styles.profile, { top: insets.top + space.s1 }, profileStyle]}
+        style={[styles.topLeft, { top: insets.top + space.s1 }, topStyle]}
+      >
+        <IconButton
+          icon={byDate ? CalendarDays : Clock}
+          label={byDate ? t('home.sortDate') : t('home.sortRecent')}
+          tone="surface"
+          size={44}
+          onPress={() => setProjectSort(byDate ? 'recent' : 'date')}
+        />
+      </Animated.View>
+      <Animated.View
+        pointerEvents={chromeShown ? 'box-none' : 'none'}
+        style={[styles.profile, { top: insets.top + space.s1 }, topStyle]}
       >
         <IconButton
           icon={User}
@@ -213,6 +235,10 @@ const styles = StyleSheet.create({
   profile: {
     position: 'absolute',
     right: space.s4,
+  },
+  topLeft: {
+    position: 'absolute',
+    left: space.s4,
   },
   gap: {
     height: space.s3,

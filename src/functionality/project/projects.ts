@@ -11,16 +11,21 @@ import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 
 const CACHE = 'projects';
 
+export type ProjectSort = 'date' | 'recent';
+
 export type ProjectsState = {
   status: 'loading' | 'ready' | 'error';
   cards: ProjectCard[];
   nextOffset: number | null;
   error: unknown;
+  sort: ProjectSort;
 };
 
 type Stored = {
   cards: ProjectCard[];
   nextOffset: number | null;
+  sort: ProjectSort;
+  opened: Record<string, number>;
 };
 
 let state: ProjectsState = {
@@ -28,7 +33,10 @@ let state: ProjectsState = {
   cards: [],
   nextOffset: null,
   error: null,
+  sort: 'date',
 };
+let sort: ProjectSort = 'date';
+let opened: Record<string, number> = {};
 let inFlight: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const deletedListeners = new Set<(projectId: string) => void>();
@@ -64,25 +72,60 @@ function revive(card: ProjectCard): ProjectCard {
   };
 }
 
+function dateOrder(left: ProjectCard, right: ProjectCard): number {
+  return left.eventStart.getTime() - right.eventStart.getTime() || left.id.localeCompare(right.id);
+}
+
+/** «По недавнему» — по времени последнего открытия карточки; неоткрытые идут в порядке дат. */
+function arranged(cards: ProjectCard[]): ProjectCard[] {
+  if (sort === 'date') return [...cards].sort(dateOrder);
+  return [...cards].sort(
+    (left, right) => (opened[left.id] ?? 0) - (opened[right.id] ?? 0) || dateOrder(left, right),
+  );
+}
+
 function persist(): void {
-  writeCached(CACHE, { cards: state.cards, nextOffset: state.nextOffset } satisfies Stored);
+  writeCached(CACHE, {
+    cards: state.cards,
+    nextOffset: state.nextOffset,
+    sort,
+    opened,
+  } satisfies Stored);
 }
 
 export function hydrateProjects(): void {
   const stored = readCached<Stored>(CACHE, CACHE_TTL.projects);
   if (stored && Array.isArray(stored.value.cards)) {
+    sort = stored.value.sort === 'recent' ? 'recent' : 'date';
+    opened = { ...stored.value.opened };
     emit({
       status: 'ready',
-      cards: stored.value.cards.map(revive),
+      cards: arranged(stored.value.cards.map(revive)),
       nextOffset: stored.value.nextOffset,
       error: null,
+      sort,
     });
   }
 }
 
 export function clearProjects(): void {
-  emit({ status: 'loading', cards: [], nextOffset: null, error: null });
+  sort = 'date';
+  opened = {};
+  emit({ status: 'loading', cards: [], nextOffset: null, error: null, sort });
   dropCached(CACHE);
+}
+
+export function setProjectSort(next: ProjectSort): void {
+  if (next === sort) return;
+  sort = next;
+  emit({ ...state, cards: arranged(state.cards), sort });
+  persist();
+}
+
+export function markProjectOpened(id: string): void {
+  opened[id] = Date.now();
+  if (sort === 'recent') emit({ ...state, cards: arranged(state.cards) });
+  persist();
 }
 
 export function projectById(id: string): ProjectCard | undefined {
@@ -101,12 +144,15 @@ export function upsertProjectCard(project: Project): ProjectCard {
     members: current?.members ?? [],
   };
   const exists = current !== undefined;
+  if (!exists) opened[card.id] = Date.now();
   emit({
     ...state,
     status: 'ready',
-    cards: exists
-      ? state.cards.map((item) => (item.id === project.id ? card : item))
-      : [...state.cards, card],
+    cards: arranged(
+      exists
+        ? state.cards.map((item) => (item.id === project.id ? card : item))
+        : [...state.cards, card],
+    ),
     error: null,
   });
   persist();
@@ -151,7 +197,7 @@ export async function loadProjects(force = false): Promise<void> {
   if (!force && readCached(CACHE, CACHE_TTL.projects)?.fresh) return;
   const token = currentToken();
   if (!token) {
-    emit({ status: 'error', cards: [], nextOffset: null, error: new Error('not signed in') });
+    emit({ status: 'error', cards: [], nextOffset: null, error: new Error('not signed in'), sort });
     return;
   }
   inFlight = (async () => {
@@ -160,9 +206,10 @@ export async function loadProjects(force = false): Promise<void> {
       const page = await listProjects(token);
       emit({
         status: 'ready',
-        cards: page.items,
+        cards: arranged(page.items),
         nextOffset: page.nextOffset,
         error: null,
+        sort,
       });
       persist();
     } catch (error) {
@@ -185,9 +232,10 @@ export async function loadMoreProjects(): Promise<void> {
       const seen = new Set(state.cards.map((card) => card.id));
       emit({
         status: 'ready',
-        cards: [...state.cards, ...page.items.filter((card) => !seen.has(card.id))],
+        cards: arranged([...state.cards, ...page.items.filter((card) => !seen.has(card.id))]),
         nextOffset: page.nextOffset,
         error: null,
+        sort,
       });
       persist();
     } catch (error) {
@@ -210,7 +258,8 @@ export async function createProject(input: {
   if (!token) throw new Error('not signed in');
   const project = await apiCreateProject(token, input);
   const card: ProjectCard = { ...project, previewUrls: [], members: [] };
-  emit({ ...state, status: 'ready', cards: [...state.cards, card], error: null });
+  opened[card.id] = Date.now();
+  emit({ ...state, status: 'ready', cards: arranged([...state.cards, card]), error: null });
   persist();
   return card;
 }
@@ -236,7 +285,7 @@ export async function updateProject(
   emit({
     ...state,
     status: 'ready',
-    cards: state.cards.map((item) => (item.id === id ? card : item)),
+    cards: arranged(state.cards.map((item) => (item.id === id ? card : item))),
     error: null,
   });
   persist();

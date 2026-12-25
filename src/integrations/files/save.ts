@@ -8,8 +8,11 @@ export async function saveToPhone(uri: string): Promise<boolean> {
   return true;
 }
 
-export async function shareFile(uri: string): Promise<void> {
+export async function shareFiles(uris: string[]): Promise<void> {
+  if (uris.length === 0) return;
   if (!(await Sharing.isAvailableAsync()))
     throw new Error('sharing is not available on this device');
-  await Sharing.shareAsync(uri);
+  const [first] = uris;
+  if (uris.length === 1 && first) await Sharing.shareAsync(first);
+  else await Sharing.shareFilesAsync(uris);
 }

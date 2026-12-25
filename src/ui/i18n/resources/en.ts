@@ -52,6 +52,18 @@ export const en = {
     loadFailed: 'Could not load',
     saveFailed: 'Could not save',
   },
+  media: {
+    processing: 'Processing…',
+    processingFailed: 'Processing failed',
+    downloading: 'Downloading…',
+    saving: 'Saving…',
+    saved: 'Saved',
+    preparing: 'Preparing to share…',
+    downloadFailed: 'Could not download',
+    shareFailed: 'Could not share',
+    shareProcessing: 'Still processing: {{count}}. Try again later.',
+    originalLoaded: 'Original loaded',
+  },
   onboarding: {
     welcome: {
       continue: 'Continue with email',
@@ -87,6 +99,8 @@ export const en = {
   },
   home: {
     profile: 'Profile',
+    sortDate: 'Sorted by date',
+    sortRecent: 'Sorted by recent',
     create: 'New memory',
     emptyTitle: 'Nothing here yet',
     emptyText: 'Create a memory and the frames will start coming in.',
@@ -176,6 +190,7 @@ export const en = {
     select: 'Select files',
     selected: 'Selected: {{count}}',
     saved: 'Saved frames: {{count}}',
+    saveFailed: 'Could not save: {{count}}',
     deleteFailed: 'Could not delete: {{failed}}',
     uploadsFailed: 'Failed to upload: {{count}}',
     deriveFailed: 'Processing failed: {{count}}',
@@ -244,6 +259,11 @@ export const en = {
   storageOffer: {
     title: 'Not enough space',
     message: '{{amount}} short. Share storage from your personal reserve?',
+    uploadTitle: 'Not enough storage',
+    uploadMessage:
+      'The files do not fit in the memory storage. {{amount}} short. Add storage or share it from your personal reserve?',
+    add: 'Add storage',
+    later: 'Later',
     failed: 'Could not share storage',
     insufficient: 'Not enough storage in your personal reserve',
   },
@@ -304,6 +324,7 @@ export const en = {
     downloading: 'Downloading from iCloud',
     queued: 'Queued',
     uploading: 'Uploading',
+    storageBlocked: 'Waiting for storage',
     failed: 'Failed',
     done: 'Done',
     cancel: 'Cancel',
@@ -390,6 +411,7 @@ export const en = {
       allFrames: 'All shots',
       download: 'Download',
       downloading: 'Downloading…',
+      original: 'Load original',
       noMusic: 'No music',
       unavailable: 'This video is unavailable',
     },

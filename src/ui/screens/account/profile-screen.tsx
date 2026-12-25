@@ -1,4 +1,4 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Camera,
   ChevronRight,
@@ -16,7 +16,7 @@ import {
   Smartphone,
   Users,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { config } from '@/config';
@@ -33,6 +33,7 @@ import {
   loadOwnSongs,
   refreshCacheUsage,
   refreshSession,
+  retryStorageBlocked,
   setName as saveName,
   setUsername as saveUsername,
   setAccountLanguage,
@@ -100,6 +101,7 @@ export default function ProfileScreen() {
   const { color } = useTheme();
   const styles = useStyles();
   const account = useAccount();
+  const params = useLocalSearchParams<{ storage?: string }>();
   const avatar = useAvatar();
   const link = useLinkImage((mediaId) => {
     void applyAvatar(mediaId).catch(() => undefined);
@@ -186,6 +188,13 @@ export default function ProfileScreen() {
   const maxMb = Math.max(1, perMb > 0 ? Math.floor(balanceLeft / perMb) : 1);
   const [buying, setBuying] = useState(false);
   const [storageMb, setStorageMb] = useState(500);
+  const storageRequested = useRef(false);
+  useEffect(() => {
+    if (params.storage !== '1' || !account || storageRequested.current) return;
+    storageRequested.current = true;
+    setStorageMb(500);
+    setBuying(true);
+  }, [account, params.storage]);
   const [buyBusy, setBuyBusy] = useState(false);
   const [balanceOpen, setBalanceOpen] = useState(false);
   const buyMb = Math.min(storageMb, maxMb);
@@ -617,6 +626,7 @@ export default function ProfileScreen() {
               .then(() => {
                 setBuying(false);
                 setStorageMb(500);
+                retryStorageBlocked();
               })
               .finally(() => setBuyBusy(false));
           }}

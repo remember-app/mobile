@@ -27,6 +27,9 @@ export type MediaUsage = {
   other: { id: MediaScope; bytes: number }[];
 };
 
+export type DownloadPhase = 'queued' | 'downloading' | 'done' | 'failed';
+export type DownloadState = { phase: DownloadPhase; progress: number | null };
+
 const OTHER = 'other';
 const SCOPES: MediaScope[] = ['avatars', 'system', 'music', 'misc'];
 const LIMITS: Record<Lane, number> = { image: 6, video: 1, other: 2 };
@@ -90,6 +93,46 @@ function partOf(file: MediaFile): File | null {
 function cacheKeyOf(file: MediaFile): string | null {
   const target = fileOf(file);
   return target?.uri ?? null;
+}
+
+export function downloadKeyOf(file: MediaFile): string | null {
+  return cacheKeyOf(file);
+}
+
+export function urlDownloadKey(
+  url: string | null | undefined,
+  group: string | null,
+  scope: MediaScope = 'misc',
+): string | null {
+  if (!url) return null;
+  const key = urlKey(url);
+  return key ? cacheKeyOf({ ...key, group, scope }) : null;
+}
+
+const downloadStates = new Map<string, DownloadState>();
+const downloadListeners = new Set<() => void>();
+
+function publishDownload(key: string, next: DownloadState): void {
+  const current = downloadStates.get(key);
+  if (current?.phase === next.phase && current.progress === next.progress) return;
+  downloadStates.set(key, next);
+  for (const listener of downloadListeners) listener();
+}
+
+function forgetDownload(key: string): void {
+  if (!downloadStates.delete(key)) return;
+  for (const listener of downloadListeners) listener();
+}
+
+export function downloadState(key: string | null): DownloadState | null {
+  return key ? (downloadStates.get(key) ?? null) : null;
+}
+
+export function subscribeDownloads(listener: () => void): () => void {
+  downloadListeners.add(listener);
+  return () => {
+    downloadListeners.delete(listener);
+  };
 }
 
 export function cachedFile(file: MediaFile): string | null {
@@ -218,6 +261,7 @@ async function trimCache(): Promise<void> {
       if (total <= MAX_BYTES) break;
       try {
         entry.file.delete();
+        forgetDownload(entry.file.uri);
         total -= entry.size;
         knownBytes = total;
       } catch (error) {
@@ -323,24 +367,51 @@ export function keepFile(
   const key = cacheKeyOf(file);
   if (!key) return Promise.resolve(null);
   const known = cachedFile(file);
-  if (known) return Promise.resolve(known);
+  if (known) {
+    publishDownload(key, { phase: 'done', progress: 1 });
+    return Promise.resolve(known);
+  }
   const lane = file.lane ?? laneOf(file.ext);
   const resumable = lane === 'video';
+  const current = downloadStates.get(key);
+  if (!current || current.phase === 'done' || current.phase === 'failed') {
+    publishDownload(key, { phase: 'queued', progress: null });
+  }
+  const report = (progress: DownloadProgress) => {
+    const share =
+      progress.totalBytes > 0 ? Math.min(1, progress.bytesWritten / progress.totalBytes) : null;
+    publishDownload(key, { phase: 'downloading', progress: share });
+    onProgress?.(progress);
+  };
+  const preempted = (): PreemptedError => {
+    publishDownload(key, { phase: 'queued', progress: null });
+    return new PreemptedError();
+  };
   return queue.enqueue(key, lane, file.priority ?? DOWNLOAD_PRIORITY.background, async (signal) => {
     const cached = cachedFile(file);
-    if (cached) return cached;
+    if (cached) {
+      publishDownload(key, { phase: 'done', progress: 1 });
+      return cached;
+    }
     const target = fileOf(file);
     const part = partOf(file);
-    if (!target || !part) return null;
+    if (!target || !part) {
+      publishDownload(key, { phase: 'failed', progress: null });
+      return null;
+    }
     folderReady(file.group, file.scope ?? 'misc');
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (signal.aborted) throw new PreemptedError();
+      if (signal.aborted) throw preempted();
       const url = await resolveUrl(attempt > 0);
-      if (!url) return null;
-      if (signal.aborted) throw new PreemptedError();
+      if (!url) {
+        publishDownload(key, { phase: 'failed', progress: null });
+        return null;
+      }
+      if (signal.aborted) throw preempted();
+      publishDownload(key, { phase: 'downloading', progress: 0 });
       try {
         if (resumable) {
-          await downloadResumable(url, part, signal, onProgress);
+          await downloadResumable(url, part, signal, report);
         } else {
           const controller = new AbortController();
           const abort = () => controller.abort();
@@ -350,7 +421,7 @@ export function keepFile(
             await File.downloadFileAsync(url, part, {
               idempotent: true,
               signal: controller.signal,
-              onProgress,
+              onProgress: report,
             });
           } finally {
             clearTimeout(timer);
@@ -359,16 +430,18 @@ export function keepFile(
         }
         await part.move(target, { overwrite: true });
         noteWritten(sizeOf(target));
+        publishDownload(key, { phase: 'done', progress: 1 });
         return target.uri;
       } catch (error) {
         if (signal.aborted) {
           if (!resumable) dropPart(part);
-          throw new PreemptedError();
+          throw preempted();
         }
         if (attempt === 1) console.warn(`media ${file.id} was not kept:`, error);
         if (!resumable || (part.exists && part.size === 0)) dropPart(part);
       }
     }
+    publishDownload(key, { phase: 'failed', progress: null });
     return null;
   });
 }
@@ -400,6 +473,18 @@ function forgetKnownBytes(): void {
   unwalkedBytes = 0;
 }
 
+function forgetDownloadsUnder(prefix: string): void {
+  let removed = false;
+  const withSlash = prefix.endsWith('/') ? prefix : `${prefix}/`;
+  for (const key of downloadStates.keys()) {
+    if (key.startsWith(withSlash)) {
+      downloadStates.delete(key);
+      removed = true;
+    }
+  }
+  if (removed) for (const listener of downloadListeners) listener();
+}
+
 export function clearMediaGroup(group: string | null): void {
   const folder = isProject(group) ? new Directory(root(), group) : new Directory(root(), OTHER);
   try {
@@ -407,6 +492,7 @@ export function clearMediaGroup(group: string | null): void {
   } catch (error) {
     console.warn(`media group ${group ?? OTHER} could not be cleared:`, error);
   }
+  forgetDownloadsUnder(folder.uri);
   forgetKnownBytes();
   for (const listener of cleared) listener();
 }
@@ -461,6 +547,8 @@ export function clearMediaCache(): void {
   } catch (error) {
     console.warn('media cache could not be cleared:', error);
   }
+  downloadStates.clear();
+  for (const listener of downloadListeners) listener();
   forgetKnownBytes();
   for (const listener of cleared) listener();
 }

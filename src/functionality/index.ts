@@ -1,4 +1,10 @@
-export { DOWNLOAD_PRIORITY } from '@/integrations/files/media-cache';
+export {
+  DOWNLOAD_PRIORITY,
+  type DownloadState,
+  downloadState,
+  subscribeDownloads,
+  urlDownloadKey,
+} from '@/integrations/files/media-cache';
 export {
   applyAvatar,
   avatarState,
@@ -89,14 +95,20 @@ export {
   clearSystemMedia,
   ensureDetail,
   refreshCacheUsage,
+  type SavePhase,
+  type SaveStatus,
+  type ShareOutcome,
   saveItemsToPhone,
   saveItemToPhone,
-  shareItem,
+  saveMovieToPhone,
+  saveStatusOf,
+  shareItems,
+  shareMovie,
+  subscribeSaves,
 } from './media/cache';
 export { nearDuplicateExtras } from './media/duplicates';
 export {
   clearGalleries,
-  downloadItems,
   forgetGallery,
   type GalleryState,
   galleryState,
@@ -118,12 +130,14 @@ export {
 } from './media/gallery';
 export {
   cachedVariant,
+  compressedVariantOf,
   forgetLinks,
   keepVariant,
   playbackLink,
   previewLink,
   resolveLink,
   resolveLinks,
+  variantKey,
 } from './media/source';
 export {
   createMontage,
@@ -205,11 +219,14 @@ export {
   hydrateProjects,
   loadMoreProjects,
   loadProjects,
+  markProjectOpened,
   myRoleOf,
   onProjectDeleted,
+  type ProjectSort,
   type ProjectsState,
   projectById,
   projectsState,
+  setProjectSort,
   subscribeProjects,
   updateProject,
   upsertProjectCard,
@@ -270,14 +287,16 @@ export { hydrateGlobal, hydrateProject, refreshGlobal, startApp } from './start'
 export { loadSystemMedia, subscribeSystemMedia, systemMediaState } from './system/media';
 export { isImageLink, uploadClipboardImage, uploadImageFromLink } from './upload/link';
 export {
+  cancelAssetStream,
   type DeviceAsset,
   type DeviceAssetKind,
   type DeviceCollection,
+  deviceAssetInCloud,
   deviceMediaAllowed,
   loadDeviceAssets,
   pickFiles,
-  previewSourceOf,
   resolveDeviceAsset,
+  startAssetStream,
   uploadAudioFiles,
   uploadDeviceAssets,
 } from './upload/picker';
@@ -302,14 +321,20 @@ export {
   removeUpload,
   removeUploads,
   reserveUploads,
+  retryStorageBlocked,
   retryUpload,
+  type StreamedUpload,
   sendSuspected,
   settleUploadSession,
+  startStreamUpload,
   subscribeUploadStage,
+  subscribeUploadStorageBlocks,
   subscribeUploads,
+  type UploadStorageBlock,
   type UploadsState,
   uploadDownloadProgress,
   uploadSessionOf,
+  uploadStorageBlockOf,
   uploadsState,
 } from './upload/queue';
 export { uploadFileOnce } from './upload/single';

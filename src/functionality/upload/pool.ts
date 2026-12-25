@@ -13,18 +13,32 @@ export async function runPool<T>(
   await Promise.all(Array.from({ length: size }, worker));
 }
 
-/** Пропускает не больше `max` задач одновременно, остальные ждут своей очереди. */
-export function limiter(max: number): <T>(task: () => Promise<T>) => Promise<T> {
+/** Пропускает не больше `max` задач одновременно; ждущие идут по приоритету, меньшее число — раньше. */
+export function limiter(max: number): <T>(priority: number, task: () => Promise<T>) => Promise<T> {
   let active = 0;
-  const waiting: (() => void)[] = [];
-  return async (task) => {
-    if (active >= max) await new Promise<void>((resolve) => waiting.push(resolve));
-    active += 1;
+  let seq = 0;
+  const waiting: { priority: number; seq: number; resolve: () => void }[] = [];
+  const nextWaiter = () => {
+    if (waiting.length === 0) return undefined;
+    waiting.sort((left, right) => left.priority - right.priority || left.seq - right.seq);
+    return waiting.shift();
+  };
+  return async (priority, task) => {
+    if (active < max) active += 1;
+    else {
+      await new Promise<void>((resolve) => {
+        waiting.push({ priority, seq: seq++, resolve });
+      });
+    }
     try {
       return await task();
     } finally {
       active -= 1;
-      waiting.shift()?.();
+      const next = nextWaiter();
+      if (next) {
+        active += 1;
+        next.resolve();
+      }
     }
   };
 }

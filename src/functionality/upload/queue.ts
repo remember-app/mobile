@@ -1,27 +1,37 @@
+import { File } from 'expo-file-system';
+
 import { currentToken, onSignOut } from '@/functionality/auth/session';
 import { onProjectDeleted } from '@/functionality/project/projects';
 import {
   cancelUpload,
   completeUpload,
+  isApiError,
   keepDuplicate as keepUploadDuplicate,
   listUploads,
   resumeUpload,
   startUpload,
+  uploadPartUrls,
 } from '@/integrations/api';
 import { onCacheCleared } from '@/integrations/files/media-cache';
 import { type FilePart, readFilePart } from '@/integrations/files/parts';
+import {
+  assetStreamState,
+  cancelAssetStream,
+  startAssetStream,
+  watchAssetProgress,
+} from '@/integrations/media-library';
 import { putPart } from '@/integrations/storage/upload';
 import type { MediaKind, UploadComplete, UploadedPart, UploadPlan } from '@/models';
 import type { ProjectId, ProjectItemId, UploadId } from '@/types/id';
 
-import { limiter, runParts, runPool } from './pool';
+import { limiter, runParts } from './pool';
 
 /** Файлов, которые готовятся и отправляются одновременно. */
 const MAX_FILES = 6;
 /** Частей в полёте на всю очередь: столько восьмимегабайтных кусков держим в памяти. */
 const MAX_TRANSFERS = 6;
-/** Частей одного файла одновременно. */
-const PARTS_PER_FILE = 3;
+const STREAM_POLL_MS = 100;
+const PART_LINKS_BATCH = 10;
 
 const transfer = limiter(MAX_TRANSFERS);
 
@@ -30,6 +40,77 @@ const cancelled = new Set<string>();
 
 type UploadSession = { done: number; total: number };
 const sessions = new Map<ProjectId, UploadSession>();
+
+export type UploadStorageBlock = {
+  projectId: ProjectId | null;
+  needed: number;
+  free: number;
+  missing: number;
+};
+
+const storageBlocks = new Map<string, UploadStorageBlock>();
+const blockListeners = new Set<() => void>();
+
+const blockKey = (projectId: ProjectId | null): string => projectId ?? 'user';
+
+export function uploadStorageBlockOf(projectId: ProjectId | null): UploadStorageBlock | null {
+  return storageBlocks.get(blockKey(projectId)) ?? null;
+}
+
+export function subscribeUploadStorageBlocks(listener: () => void): () => void {
+  blockListeners.add(listener);
+  return () => {
+    blockListeners.delete(listener);
+  };
+}
+
+function notifyBlocks(): void {
+  for (const listener of blockListeners) listener();
+}
+
+function setStorageBlock(block: UploadStorageBlock): void {
+  const key = blockKey(block.projectId);
+  const existing = storageBlocks.get(key);
+  if (existing) {
+    storageBlocks.set(key, { ...existing, ...block });
+    return;
+  }
+  storageBlocks.set(key, block);
+  notifyBlocks();
+}
+
+/** Снимает остановку отгрузки на сервер и продолжает отправку. */
+export function retryStorageBlocked(projectId?: ProjectId | null): void {
+  if (projectId === undefined) storageBlocks.clear();
+  else storageBlocks.delete(blockKey(projectId));
+  notifyBlocks();
+  void pump();
+}
+
+function noteStorageFailure(item: QueuedUpload, error: unknown): boolean {
+  if (!isApiError(error) || error.status !== 409 || error.code !== 'capacity_exceeded')
+    return false;
+  const details = error.details as { reason?: unknown; needed?: unknown; free?: unknown } | null;
+  if (details?.reason !== 'storage') return false;
+  const needed = typeof details.needed === 'number' ? details.needed : 0;
+  const free = typeof details.free === 'number' ? details.free : 0;
+  setStorageBlock({
+    projectId: item.projectId,
+    needed,
+    free,
+    missing: Math.max(1, needed - free),
+  });
+  return true;
+}
+
+class StoragePausedError extends Error {
+  constructor() {
+    super('upload is paused until storage is added');
+    this.name = 'StoragePausedError';
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Загрузка, которую сервер нашёл повтором уже лежащего в воспоминании кадра. */
 export type DuplicateSkip = {
@@ -86,6 +167,8 @@ type UploadFile = {
 
 export type QueuedUpload = {
   localId: string;
+  /** Порядок файла в наборе: чем меньше, тем раньше его части получают воркеры. */
+  order: number;
   projectId: ProjectId | null;
   /** Файл в медиатеке: оттуда читаются части при отправке. */
   uri: string;
@@ -101,7 +184,11 @@ export type QueuedUpload = {
   uploadId: UploadId | null;
   partBytes: number | null;
   parts: Record<number, string>;
-  status: 'checking' | 'suspected' | 'waiting' | 'sending' | 'failed';
+  readyToComplete: boolean;
+  /** Поток из фототеки для видео, скачиваемого из iCloud. */
+  streamId: string | null;
+  assetId: string | null;
+  status: 'checking' | 'suspected' | 'waiting' | 'sending' | 'blocked' | 'failed';
   error: string | null;
 };
 
@@ -110,6 +197,8 @@ export type UploadsState = {
   sending: boolean;
   duplicates: DuplicateSkip[];
 };
+
+let nextOrder = 0;
 
 let state: UploadsState = { items: [], sending: false, duplicates: [] };
 const listeners = new Set<() => void>();
@@ -123,6 +212,7 @@ const localPreviews = new Map<string, string>();
 const localPlaybacks = new Map<string, string>();
 /** Ключ плитки загрузки для её кадра: одна и та же плитка не пересоздаётся после загрузки. */
 const localKeys = new Map<string, string>();
+const streamFiles = new Set<string>();
 
 export const localPreviewOf = (itemId: string): string | undefined => localPreviews.get(itemId);
 export const localPlaybackOf = (itemId: string): string | undefined => localPlaybacks.get(itemId);
@@ -176,8 +266,12 @@ export function clearUploads(): void {
   localPreviews.clear();
   localPlaybacks.clear();
   localKeys.clear();
+  for (const uri of streamFiles) dropStreamFile(uri);
+  streamFiles.clear();
   downloads.clear();
   sessions.clear();
+  storageBlocks.clear();
+  notifyBlocks();
   recent = [];
   if (pollTimer !== null) clearTimeout(pollTimer);
   pollTimer = null;
@@ -196,6 +290,7 @@ export function enqueueUploads(
     const localId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     return {
       localId,
+      order: nextOrder++,
       projectId: file.projectId,
       uri: file.uri,
       posterUri: file.kind === 'photo' ? (file.previewUri ?? file.uri) : null,
@@ -209,6 +304,9 @@ export function enqueueUploads(
       uploadId: null,
       partBytes: null,
       parts: {},
+      readyToComplete: false,
+      streamId: null,
+      assetId: null,
       status: 'waiting',
       error: null,
     };
@@ -231,6 +329,7 @@ export function reserveUploads(projectId: ProjectId, files: ReservedUpload[]): Q
   const added = files.map(
     (file): QueuedUpload => ({
       localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      order: nextOrder++,
       projectId,
       uri: '',
       posterUri: file.previewUri,
@@ -244,6 +343,9 @@ export function reserveUploads(projectId: ProjectId, files: ReservedUpload[]): Q
       uploadId: null,
       partBytes: null,
       parts: {},
+      readyToComplete: false,
+      streamId: null,
+      assetId: null,
       status: 'checking',
       error: null,
     }),
@@ -288,6 +390,227 @@ export function fillUpload(localId: string, file: FilledUpload): boolean {
   });
   void pump();
   return true;
+}
+
+export type StreamedUpload = {
+  assetId: string;
+  streamId: string;
+  uri: string;
+  fileName: string;
+  kind: MediaKind;
+  capturedAt: string | null;
+  durationSeconds: number | null;
+};
+
+function dropStreamFile(uri: string): void {
+  if (!uri) return;
+  streamFiles.delete(uri);
+  try {
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  } catch (error) {
+    console.warn(`streamed file ${uri} could not be removed:`, error);
+  }
+}
+
+/** Начинает отправлять видео из iCloud по мере того, как оно приходит с устройства. */
+export function startStreamUpload(localId: string, stream: StreamedUpload): boolean {
+  const item = state.items.find((candidate) => candidate.localId === localId);
+  if (item?.status !== 'checking') return false;
+  update(localId, {
+    uri: stream.uri,
+    fileName: stream.fileName,
+    kind: stream.kind,
+    sizeBytes: 0,
+    capturedAt: stream.capturedAt,
+    durationSeconds: stream.durationSeconds,
+    streamId: stream.streamId,
+    assetId: stream.assetId,
+    readyToComplete: false,
+    uploadId: null,
+    partBytes: null,
+    parts: {},
+  });
+  const stop = watchAssetProgress(stream.assetId, (progress) =>
+    noteDownloadProgress(localId, progress),
+  );
+  streamFiles.add(stream.uri);
+  void sendStream(localId, stream.streamId, stop);
+  return true;
+}
+
+async function sendStream(
+  localId: string,
+  streamId: string,
+  stopProgress: () => void,
+): Promise<void> {
+  let streamDone = false;
+  try {
+    const token = currentToken();
+    if (!token) throw new Error('not signed in');
+    const initial = state.items.find((candidate) => candidate.localId === localId);
+    if (!initial) return;
+    const started = await startUpload(token, initial.projectId, {
+      kind: initial.kind,
+      fileName: initial.fileName.slice(0, 255),
+      capturedAt: initial.capturedAt,
+      durationSeconds: initial.durationSeconds,
+    });
+    update(localId, {
+      uploadId: started.id,
+      partBytes: started.partBytes,
+      parts: {},
+      readyToComplete: false,
+    });
+    const partBytes = started.partBytes;
+    const links = new Map<number, string>();
+    let linkPending: Promise<void> | null = null;
+    const ensureLink = async (number: number): Promise<string> => {
+      while (!links.has(number)) {
+        if (!linkPending) {
+          const from = number;
+          const to = from + PART_LINKS_BATCH - 1;
+          linkPending = uploadPartUrls(token, initial.projectId, started.id, from, to)
+            .then((issued) => {
+              issued.forEach((url, index) => {
+                links.set(from + index, url);
+              });
+            })
+            .finally(() => {
+              linkPending = null;
+            });
+        }
+        await linkPending;
+      }
+      const url = links.get(number);
+      if (!url) throw new Error(`no link for part ${number}`);
+      return url;
+    };
+    const key = blockKey(initial.projectId);
+    const inFlight = new Map<number, Promise<void>>();
+    let failure: unknown = null;
+    let nextNumber = 1;
+    const startPart = (number: number, length: number, uri: string) => {
+      const start = (number - 1) * partBytes;
+      const task = transfer(initial.order, async () => {
+        const bytes = await readFilePart(uri, { start, length });
+        const url = await ensureLink(number);
+        let etag: string;
+        try {
+          etag = await putPart(url, bytes);
+        } catch (error) {
+          const issued = await uploadPartUrls(token, initial.projectId, started.id, number, number);
+          const fresh = issued[0];
+          if (!fresh) throw error;
+          links.set(number, fresh);
+          etag = await putPart(fresh, bytes);
+        }
+        addPart(localId, number, etag);
+      })
+        .catch((error: unknown) => {
+          failure = failure ?? error;
+        })
+        .finally(() => {
+          inFlight.delete(number);
+        });
+      inFlight.set(number, task);
+    };
+    for (;;) {
+      const current = state.items.find((candidate) => candidate.localId === localId);
+      if (!current || cancelled.has(localId)) {
+        if (current) {
+          void cancelUpload(token, current.projectId, started.id, true).catch(() => undefined);
+        }
+        stopProgress();
+        cancelAssetStream(streamId);
+        dropStreamFile(initial.uri);
+        return;
+      }
+      if (failure) throw failure;
+      if (storageBlocks.has(key)) {
+        if (inFlight.size > 0) await Promise.race(inFlight.values());
+        else await sleep(STREAM_POLL_MS);
+        continue;
+      }
+      const stream = assetStreamState(streamId);
+      if (stream?.done && !streamDone) {
+        streamDone = true;
+        stopProgress();
+        if (stream.error) throw new Error(stream.error);
+        const file = new File(current.uri);
+        if (!file.exists) throw new Error('streamed file is missing');
+        const size = file.size ?? 0;
+        if (size <= 0) throw new Error('streamed file is empty');
+        update(localId, { sizeBytes: size, status: 'sending' });
+      }
+      const file = new File(current.uri);
+      const size = file.exists ? (file.size ?? 0) : 0;
+      const total = streamDone ? Math.max(1, Math.ceil(size / partBytes)) : null;
+      while (inFlight.size < MAX_TRANSFERS) {
+        if (streamDone && nextNumber > (total ?? 0)) break;
+        const start = (nextNumber - 1) * partBytes;
+        const remaining = size - start;
+        if (!streamDone) {
+          if (remaining < partBytes) break;
+        } else if (remaining <= 0) {
+          break;
+        }
+        const isLast = streamDone && nextNumber === total;
+        const length = isLast ? remaining : partBytes;
+        if (length <= 0) break;
+        const number = nextNumber;
+        nextNumber += 1;
+        startPart(number, length, current.uri);
+      }
+      const doneDispatching = streamDone && total !== null && nextNumber > total;
+      if (doneDispatching && inFlight.size === 0) break;
+      if (inFlight.size > 0) await Promise.race([...inFlight.values(), sleep(STREAM_POLL_MS)]);
+      else await sleep(STREAM_POLL_MS);
+    }
+    const latest = state.items.find((candidate) => candidate.localId === localId);
+    if (!latest) return;
+    update(localId, { readyToComplete: true });
+    const parts: UploadedPart[] = Object.entries(latest.parts).map(([number, etag]) => ({
+      part_number: Number(number),
+      etag,
+    }));
+    try {
+      const done = await completeUpload(token, latest.projectId, started.id, parts);
+      stopProgress();
+      update(localId, { streamId: null });
+      await finish(latest, done);
+    } catch (error) {
+      if (noteStorageFailure(latest, error)) {
+        stopProgress();
+        update(localId, {
+          status: 'blocked',
+          error: 'storage',
+          readyToComplete: true,
+          streamId: null,
+        });
+        return;
+      }
+      throw error;
+    }
+  } catch (error) {
+    stopProgress();
+    cancelAssetStream(streamId);
+    const current = state.items.find((candidate) => candidate.localId === localId);
+    const token = currentToken();
+    if (token && current?.uploadId) {
+      void cancelUpload(token, current.projectId, current.uploadId, true).catch(() => undefined);
+    }
+    if (current) {
+      update(localId, {
+        status: 'failed',
+        error: error instanceof Error ? error.message : 'upload failed',
+        streamId: null,
+        readyToComplete: false,
+      });
+      dropStreamFile(current.uri);
+    }
+    console.warn(`stream upload ${localId} failed:`, error);
+  }
 }
 
 function scheduleDuplicatePoll(delay = DUPLICATE_POLL_MS): void {
@@ -413,13 +736,61 @@ export function retryUpload(localId: string): void {
   if (token && item?.uploadId) {
     void cancelUpload(token, item.projectId, item.uploadId, true).catch(() => undefined);
   }
+  if (item?.streamId) cancelAssetStream(item.streamId);
+  if (item?.assetId) dropStreamFile(item.uri);
   downloads.delete(localId);
+  if (item?.assetId) {
+    const assetId = item.assetId;
+    const fileName = item.fileName;
+    const kind = item.kind;
+    const capturedAt = item.capturedAt;
+    const durationSeconds = item.durationSeconds;
+    update(localId, {
+      status: 'checking',
+      error: null,
+      uploadId: null,
+      partBytes: null,
+      parts: {},
+      readyToComplete: false,
+      streamId: null,
+      sizeBytes: 0,
+    });
+    if (!token) return;
+    void startAssetStream(assetId, fileName)
+      .then((started) => {
+        const still = state.items.find((candidate) => candidate.localId === localId);
+        if (
+          still?.status !== 'checking' ||
+          !startStreamUpload(localId, {
+            assetId,
+            streamId: started.id,
+            uri: started.uri,
+            fileName,
+            kind,
+            capturedAt,
+            durationSeconds,
+          })
+        ) {
+          cancelAssetStream(started.id);
+          dropStreamFile(started.uri);
+        }
+      })
+      .catch((error) => {
+        console.warn(`stream restart for ${localId} failed:`, error);
+        update(localId, {
+          status: 'failed',
+          error: error instanceof Error ? error.message : 'upload failed',
+        });
+      });
+    return;
+  }
   update(localId, {
     status: 'waiting',
     error: null,
     uploadId: null,
     partBytes: null,
     parts: {},
+    readyToComplete: false,
   });
   void pump();
 }
@@ -437,7 +808,11 @@ export function removeUploads(localIds: Iterable<string>): void {
   const removed = new Map<ProjectId, number>();
   for (const item of targets) {
     downloads.delete(item.localId);
-    if (item.status === 'sending') cancelled.add(item.localId);
+    if (item.status === 'sending' || item.streamId !== null) cancelled.add(item.localId);
+    if (item.streamId) cancelAssetStream(item.streamId);
+    if (item.assetId && (item.streamId !== null || item.status === 'blocked')) {
+      dropStreamFile(item.uri);
+    }
     if (item.itemId) {
       localPreviews.delete(item.itemId);
       localPlaybacks.delete(item.itemId);
@@ -455,6 +830,18 @@ export function removeUploads(localIds: Iterable<string>): void {
       sessions.delete(projectId);
     }
   }
+  const activeKeys = new Set(remaining.map((item) => blockKey(item.projectId)));
+  const touchedKeys = new Set(targets.map((item) => blockKey(item.projectId)));
+  let blocksChanged = false;
+  for (const key of storageBlocks.keys()) {
+    const hasBlocked = remaining.some(
+      (item) => blockKey(item.projectId) === key && item.status === 'blocked',
+    );
+    if (activeKeys.has(key) && !(touchedKeys.has(key) && !hasBlocked)) continue;
+    storageBlocks.delete(key);
+    blocksChanged = true;
+  }
+  if (blocksChanged) notifyBlocks();
   emit({ ...state, items: remaining });
   const token = currentToken();
   if (token) {
@@ -471,7 +858,11 @@ export async function removeProjectUploads(projectId: ProjectId): Promise<void> 
   const targets = state.items.filter((item) => item.projectId === projectId);
   for (const item of targets) {
     downloads.delete(item.localId);
-    if (item.status === 'sending') cancelled.add(item.localId);
+    if (item.status === 'sending' || item.streamId !== null) cancelled.add(item.localId);
+    if (item.streamId) cancelAssetStream(item.streamId);
+    if (item.assetId && (item.streamId !== null || item.status === 'blocked')) {
+      dropStreamFile(item.uri);
+    }
     if (item.itemId) {
       localPreviews.delete(item.itemId);
       localPlaybacks.delete(item.itemId);
@@ -479,6 +870,7 @@ export async function removeProjectUploads(projectId: ProjectId): Promise<void> 
     }
   }
   sessions.delete(projectId);
+  if (storageBlocks.delete(blockKey(projectId))) notifyBlocks();
   recent = recent.filter((entry) => entry.projectId !== projectId);
   emit({
     ...state,
@@ -494,37 +886,84 @@ export async function removeProjectUploads(projectId: ProjectId): Promise<void> 
   );
 }
 
-export async function pump(): Promise<void> {
-  if (state.sending) return;
-  const token = currentToken();
-  if (!token) return;
-  emit({ ...state, sending: true });
-  const inFlight = new Set<string>();
-  try {
-    await runPool(
-      () => state.items.find((item) => item.status === 'waiting' && !inFlight.has(item.localId)),
-      async (item) => {
-        inFlight.add(item.localId);
-        try {
-          const sent = await send(item, token);
-          if (sent) await finish(sent.item, sent.done);
-        } catch (error) {
-          update(item.localId, {
-            status: 'failed',
-            error: error instanceof Error ? error.message : 'upload failed',
-          });
-        } finally {
-          inFlight.delete(item.localId);
-          cancelled.delete(item.localId);
-        }
-      },
-      MAX_FILES,
-    );
-  } finally {
-    emit({ ...state, sending: false });
-    // Пока пул дорабатывал последние файлы, могли поставить новые.
-    if (state.items.some((item) => item.status === 'waiting')) void pump();
+const activeUploads = new Set<string>();
+let activeUploadsCount = 0;
+let pumping = false;
+let pumpWaiters: (() => void)[] = [];
+
+function isSendable(item: QueuedUpload): boolean {
+  if (storageBlocks.has(blockKey(item.projectId))) return false;
+  return item.status === 'waiting' || item.status === 'blocked';
+}
+
+function hasSendable(): boolean {
+  return state.items.some(isSendable);
+}
+
+function finishPump(): void {
+  if (activeUploadsCount > 0) return;
+  if (hasSendable()) {
+    startMoreUploads();
+    return;
   }
+  pumping = false;
+  emit({ ...state, sending: false });
+  const waiters = pumpWaiters;
+  pumpWaiters = [];
+  for (const resolve of waiters) resolve();
+}
+
+function startMoreUploads(): void {
+  if (!pumping) return;
+  const token = currentToken();
+  if (!token) {
+    finishPump();
+    return;
+  }
+  while (activeUploadsCount < MAX_FILES) {
+    const item = state.items.find(
+      (candidate) => isSendable(candidate) && !activeUploads.has(candidate.localId),
+    );
+    if (!item) break;
+    activeUploads.add(item.localId);
+    activeUploadsCount += 1;
+    void (async () => {
+      try {
+        const sent = await send(item, token);
+        if (sent) await finish(sent.item, sent.done);
+      } catch (error) {
+        update(item.localId, {
+          status: 'failed',
+          error: error instanceof Error ? error.message : 'upload failed',
+        });
+      } finally {
+        activeUploads.delete(item.localId);
+        cancelled.delete(item.localId);
+        activeUploadsCount -= 1;
+        if (pumping) startMoreUploads();
+        else finishPump();
+      }
+    })();
+  }
+  if (activeUploadsCount === 0) finishPump();
+}
+
+export function pump(): Promise<void> {
+  if (pumping) {
+    startMoreUploads();
+    return new Promise((resolve) => {
+      pumpWaiters.push(resolve);
+    });
+  }
+  const token = currentToken();
+  if (!token) return Promise.resolve();
+  pumping = true;
+  emit({ ...state, sending: true });
+  const waiter = new Promise<void>((resolve) => {
+    pumpWaiters.push(resolve);
+  });
+  startMoreUploads();
+  return waiter;
 }
 
 function rangeOf(sizeBytes: number, partBytes: number, number: number): FilePart {
@@ -576,11 +1015,35 @@ function addPart(localId: string, number: number, etag: string): void {
 type Sent = { item: QueuedUpload; done: UploadComplete };
 
 async function send(item: QueuedUpload, token: string): Promise<Sent | null> {
+  if (storageBlocks.has(blockKey(item.projectId))) return null;
   // Статус меняем до первого ожидания: отмена должна видеть, что файл уже взят в работу.
   update(item.localId, { status: 'sending' });
   if (cancelled.has(item.localId)) return null;
   const file = item;
   if (!state.items.some((candidate) => candidate.localId === file.localId)) return null;
+  const finishUpload = async (current: QueuedUpload, uploadId: UploadId): Promise<Sent | null> => {
+    const parts: UploadedPart[] = Object.entries(current.parts).map(([number, etag]) => ({
+      part_number: Number(number),
+      etag,
+    }));
+    try {
+      return {
+        item: current,
+        done: await completeUpload(token, current.projectId, uploadId, parts),
+      };
+    } catch (error) {
+      if (noteStorageFailure(current, error)) {
+        update(current.localId, { status: 'blocked', error: 'storage', readyToComplete: true });
+        return null;
+      }
+      throw error;
+    }
+  };
+  if (file.readyToComplete && file.uploadId !== null) {
+    const current = state.items.find((candidate) => candidate.localId === file.localId);
+    if (!current?.uploadId) return null;
+    return finishUpload(current, current.uploadId);
+  }
   let plan: UploadPlan = await planFor(file, token);
   if (cancelled.has(file.localId)) {
     void cancelUpload(token, file.projectId, plan.id, true).catch(() => undefined);
@@ -591,11 +1054,13 @@ async function send(item: QueuedUpload, token: string): Promise<Sent | null> {
 
   const sendPart = async (number: number): Promise<void> => {
     if (cancelled.has(file.localId)) return;
+    if (storageBlocks.has(blockKey(file.projectId))) throw new StoragePausedError();
     const known = state.items.find((candidate) => candidate.localId === file.localId);
     if (!known || known.parts[number] !== undefined) return;
     const range = rangeOf(file.sizeBytes, partBytes, number);
     const perform = () =>
-      transfer(async () => {
+      transfer(file.order, async () => {
+        if (storageBlocks.has(blockKey(file.projectId))) throw new StoragePausedError();
         const url = plan.parts[number - 1];
         if (!url) throw new Error(`no link for part ${number}`);
         return putPart(url, await readFilePart(file.uri, range));
@@ -603,7 +1068,8 @@ async function send(item: QueuedUpload, token: string): Promise<Sent | null> {
     let etag: string;
     try {
       etag = await perform();
-    } catch {
+    } catch (error) {
+      if (error instanceof StoragePausedError) throw error;
       // Ссылки живут час: переписываем их у той же загрузки, а не начинаем новую.
       const latest = state.items.find((candidate) => candidate.localId === file.localId);
       if (!latest) throw new Error('upload was removed');
@@ -615,7 +1081,12 @@ async function send(item: QueuedUpload, token: string): Promise<Sent | null> {
     addPart(file.localId, number, etag);
   };
 
-  const failure = await runParts(total, PARTS_PER_FILE, sendPart);
+  const failure = await runParts(total, MAX_TRANSFERS, sendPart);
+  if (failure instanceof StoragePausedError) {
+    const latest = state.items.find((candidate) => candidate.localId === file.localId);
+    if (latest) update(latest.localId, { status: 'blocked', error: 'storage' });
+    return null;
+  }
   if (failure !== null) throw failure;
   if (cancelled.has(file.localId)) {
     void cancelUpload(token, file.projectId, plan.id, true).catch(() => undefined);
@@ -624,11 +1095,12 @@ async function send(item: QueuedUpload, token: string): Promise<Sent | null> {
 
   const current = state.items.find((candidate) => candidate.localId === file.localId);
   if (!current) return null;
-  const parts: UploadedPart[] = Object.entries(current.parts).map(([number, etag]) => ({
-    part_number: Number(number),
-    etag,
-  }));
-  return { item: file, done: await completeUpload(token, file.projectId, plan.id, parts) };
+  update(file.localId, { readyToComplete: true });
+  if (storageBlocks.has(blockKey(file.projectId))) {
+    update(file.localId, { status: 'blocked', error: 'storage' });
+    return null;
+  }
+  return finishUpload(current, plan.id);
 }
 
 async function finish(item: QueuedUpload, done: UploadComplete): Promise<void> {

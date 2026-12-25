@@ -112,7 +112,8 @@ function UploadOverlay({ upload }: { upload: TileUpload }) {
     );
   }
   const cloud = status === 'checking';
-  const queued = status === 'waiting';
+  const blocked = status === 'blocked';
+  const queued = status === 'waiting' || blocked;
   // Кольцо идёт вперёд без рывков: скачивание из облака занимает первую половину,
   // очередь держит достигнутое, отправка добирает остаток до конца.
   const cloudRef = useRef(false);
@@ -121,11 +122,13 @@ function UploadOverlay({ upload }: { upload: TileUpload }) {
   const value = cloud ? download * 0.5 : queued ? base : base + progress * (1 - base);
   const label = armed
     ? t('action.cancel')
-    : cloud
-      ? t('upload.downloading')
-      : queued
-        ? t('upload.queued')
-        : t('upload.uploading');
+    : blocked
+      ? t('upload.storageBlocked')
+      : cloud
+        ? t('upload.downloading')
+        : queued
+          ? t('upload.queued')
+          : t('upload.uploading');
   const icon = armed ? (
     <X size={14} color={theme.color.onFill} strokeWidth={3} />
   ) : cloud ? (
@@ -202,8 +205,8 @@ type Props = {
   author?: string | null;
   authorAvatarUrl?: string | null;
   labelColors?: string[];
-  /** Кадр из фототеки: сетка просит только локальную миниатюру. */
-  localOnly?: boolean;
+  /** Кадр из фототеки: если превью не пришло, покажем облачко вместо пустой плитки. */
+  photoLibrary?: boolean;
   derive?: DeriveStatus | null;
   onPress: () => void;
   onLongPress?: () => void;
@@ -224,7 +227,7 @@ export function PhotoTile({
   author,
   authorAvatarUrl,
   labelColors,
-  localOnly,
+  photoLibrary,
   derive,
   onPress,
   onLongPress,
@@ -234,8 +237,8 @@ export function PhotoTile({
   const chosen = selected === true;
   const sourceKey = sourceKeyOf(source);
   const processing = derive === 'queued' || derive === 'running';
-  // Быстрый предпросмотр фототеки приходит неготовым: в память его можно, на диск — нет,
-  // иначе недогруженный кадр переживёт перезапуск и останется мыльным.
+  // Фототека сначала отдаёт то, что уже лежит на устройстве: в память кадр держим,
+  // но на диск не пишем — облачные превью пока без дискового кэша.
   const cachePolicy = sourceKey.startsWith('ph://') ? 'memory' : 'memory-disk';
   // Кадр из локального кэша показываем сразу: заготовка нужна только пока картинки нет.
   // Помним, какой именно источник уже показан: смена группы (например, когда загрузка
@@ -248,7 +251,7 @@ export function PhotoTile({
     if (sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null) setLoadedKey(sourceKey);
   }, [group, sourceKey]);
   const loaded = sourceKey !== '' && loadedKey === sourceKey;
-  const noPreview = localOnly === true && sourceKey !== '' && failedKey === sourceKey;
+  const noPreview = photoLibrary === true && sourceKey !== '' && failedKey === sourceKey;
   return (
     <Pressable
       onPress={onPress}

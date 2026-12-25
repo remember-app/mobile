@@ -1,7 +1,6 @@
 import { onSignOut, requireToken } from '@/functionality/auth/session';
 import { onProjectDeleted } from '@/functionality/project/projects';
 import {
-  itemLinks as apiItemLinks,
   itemViews as apiItemViews,
   retryDerive as apiRetryDerive,
   updateMedia as apiUpdateMedia,
@@ -12,7 +11,7 @@ import {
   updateItemComment,
 } from '@/integrations/api';
 import { clearMediaGroup } from '@/integrations/files/media-cache';
-import type { Analysis, DownloadLink, Item } from '@/models';
+import type { Analysis, Item } from '@/models';
 import type { LabelId, ProjectId, ProjectItemId } from '@/types/id';
 
 import { CACHE_TTL, cacheFresh, dropCached, readCached, writeCached } from '../cache';
@@ -310,18 +309,6 @@ export async function updateMediaInfo(
   const updated = { ...item, media };
   mergeItem(projectId, updated);
   return updated;
-}
-
-export async function downloadItems(
-  projectId: ProjectId,
-  itemIds: ProjectItemId[],
-): Promise<DownloadLink[]> {
-  const links = await apiItemLinks(
-    requireToken(),
-    projectId,
-    itemIds.map((itemId) => ({ itemId, variant: 'original' as const })),
-  );
-  return links.map((link) => ({ itemId: link.itemId, url: link.url }));
 }
 
 /** Обновляет несколько кадров одним запросом: опрос обработки не шлёт запрос на каждый кадр. */

@@ -14,7 +14,12 @@ import {
 import type { ProjectId } from '@/types/id';
 
 export type { DeviceAsset, DeviceAssetKind } from '@/integrations/media-library';
-export { previewSourceOf, resolveDeviceAsset } from '@/integrations/media-library';
+export {
+  cancelAssetStream,
+  deviceAssetInCloud,
+  resolveDeviceAsset,
+  startAssetStream,
+} from '@/integrations/media-library';
 
 import { enqueueUploads } from './queue';
 

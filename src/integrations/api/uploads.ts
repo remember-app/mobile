@@ -8,7 +8,7 @@ import type { CursorPageWire, UploadCompleteWire, UploadPlanWire, UploadWire } f
 
 export type NewUpload = {
   kind: MediaKind;
-  sizeBytes: number;
+  sizeBytes?: number;
   fileName: string;
   capturedAt?: string | null;
   durationSeconds?: number | null;
@@ -60,6 +60,21 @@ export function completeUpload(
     body: { parts },
     token,
   }).then(toUploadComplete);
+}
+
+/** Ссылки на части по требованию: нужны, когда размер файла заранее неизвестен. */
+export function uploadPartUrls(
+  token: string,
+  projectId: ProjectId | null,
+  uploadId: UploadId,
+  from: number,
+  to: number,
+): Promise<string[]> {
+  return request<{ parts: string[] }>(`${uploadsOf(projectId)}/${uploadId}/parts`, {
+    method: 'POST',
+    body: { from, to },
+    token,
+  }).then((result) => result.parts);
 }
 
 /** Возвращает дубликат в воспоминание: файл уже в хранилище, повторно его не отправляем. */

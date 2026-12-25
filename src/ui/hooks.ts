@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import {
   analysisJobsState,
   avatarState,
+  cachedVariant,
+  compressedVariantOf,
   contactsState,
   contributionPromptOf,
+  type DownloadState,
+  downloadState,
   galleryState,
   inviteState,
   labelsState,
@@ -17,11 +21,14 @@ import {
   projectSongsState,
   projectsState,
   pushState,
+  type SaveStatus,
+  saveStatusOf,
   sessionState,
   subscribeAnalysisJobs,
   subscribeAvatar,
   subscribeContacts,
   subscribeContribution,
+  subscribeDownloads,
   subscribeGallery,
   subscribeInvites,
   subscribeLabels,
@@ -32,20 +39,26 @@ import {
   subscribeOwnSongs,
   subscribeProjects,
   subscribePush,
+  subscribeSaves,
   subscribeSession,
   subscribeSongs,
   subscribeSuggestions,
   subscribeSystemMedia,
   subscribeUploadStage,
+  subscribeUploadStorageBlocks,
   subscribeUploads,
   subscribeVideoMuted,
   suggestionsState,
   systemMediaState,
+  type UploadStorageBlock,
   uploadDownloadProgress,
+  uploadStorageBlockOf,
   uploadsState,
+  variantKey,
   videoMutedState,
   watchMontages,
 } from '@/functionality';
+import type { Item } from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
 
 function useStore<T>(subscribe: (listener: () => void) => () => void, snapshot: () => T): T {
@@ -66,6 +79,92 @@ function useScoped<A, T>(
 
 export const useSession = () => useStore(subscribeSession, sessionState);
 export const useVideoMuted = () => useStore(subscribeVideoMuted, videoMutedState);
+
+export function useDownloadState(key: string | null): DownloadState | null {
+  const read = useCallback(() => downloadState(key), [key]);
+  return useSyncExternalStore(subscribeDownloads, read, read);
+}
+
+export function useSaveState(id?: string): SaveStatus | null {
+  const read = useCallback(() => (id ? saveStatusOf(id) : null), [id]);
+  return useSyncExternalStore(subscribeSaves, read, read);
+}
+
+const subscribeTransfers = (listener: () => void) => {
+  const offDownloads = subscribeDownloads(listener);
+  const offSaves = subscribeSaves(listener);
+  return () => {
+    offDownloads();
+    offSaves();
+  };
+};
+
+export type SelectionTransfers = {
+  save: { done: number; failed: number; total: number; progress: number };
+  share: { ready: number; total: number; progress: number };
+};
+
+/** Сводка сохранения и подготовки к отправке по выбранным кадрам. */
+export function useSelectionTransfers(items: readonly Item[]): SelectionTransfers {
+  const last = useRef<{ key: string; value: SelectionTransfers } | null>(null);
+  const read = useCallback(() => {
+    let saveDone = 0;
+    let saveFailed = 0;
+    let saveSum = 0;
+    let shareReady = 0;
+    let shareSum = 0;
+    for (const item of items) {
+      const saved = saveStatusOf(item.id);
+      if (saved?.phase === 'done') {
+        saveDone += 1;
+        saveSum += 1;
+      } else if (saved?.phase === 'failed') {
+        saveFailed += 1;
+        saveSum += 1;
+      } else if (saved?.phase === 'saving') {
+        saveSum += 1;
+      } else if (saved?.phase === 'downloading') {
+        const state = downloadState(variantKey(item, 'original'));
+        saveSum += state?.phase === 'done' ? 1 : Math.max(0, state?.progress ?? 0);
+      }
+      const compressed = compressedVariantOf(item);
+      const shareKey = variantKey(item, compressed);
+      if (shareKey) {
+        shareReady += 1;
+        if (cachedVariant(item, compressed)) shareSum += 1;
+        else {
+          const state = downloadState(shareKey);
+          shareSum += state?.phase === 'done' ? 1 : Math.max(0, state?.progress ?? 0);
+        }
+      }
+    }
+    const total = items.length;
+    const value: SelectionTransfers = {
+      save: {
+        done: saveDone,
+        failed: saveFailed,
+        total,
+        progress: total > 0 ? saveSum / total : 0,
+      },
+      share: {
+        ready: shareReady,
+        total,
+        progress: total > 0 ? shareSum / total : 0,
+      },
+    };
+    const key = [
+      value.save.done,
+      value.save.failed,
+      Math.round(value.save.progress * 100),
+      value.share.ready,
+      Math.round(value.share.progress * 100),
+    ].join(':');
+    if (last.current?.key === key) return last.current.value;
+    last.current = { key, value };
+    return value;
+  }, [items]);
+  return useSyncExternalStore(subscribeTransfers, read, read);
+}
 
 export function useAccount() {
   const session = useSession();
@@ -89,6 +188,11 @@ export function useContributionPrompt(projectId: ProjectId) {
 export const useAvatar = () => useStore(subscribeAvatar, avatarState);
 export const useProjects = () => useStore(subscribeProjects, projectsState);
 export const useUploads = () => useStore(subscribeUploads, uploadsState);
+
+export function useUploadStorageBlock(projectId: ProjectId | null): UploadStorageBlock | null {
+  const read = useCallback(() => uploadStorageBlockOf(projectId), [projectId]);
+  return useSyncExternalStore(subscribeUploadStorageBlocks, read, read);
+}
 
 /** Срез одной загрузки для плитки: статус, ход отправки и скачивания одним значением. */
 export function useUploadStage(localId?: string): string {

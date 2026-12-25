@@ -9,7 +9,9 @@ import {
   itemById,
   keepVariant,
   playbackLink,
+  variantKey,
 } from '@/functionality';
+import { useDownloadState } from '@/ui/hooks';
 import { Image } from '@/ui/kit/primitives/image';
 
 import { boxFor, mediaSize } from './geometry';
@@ -46,6 +48,9 @@ export function VideoPage({
   const poster = photo.preview ?? photo.thumb ?? photo.source;
   const box = boxFor(mediaSize(photo), width, height);
   const speedPress = useSpeedHold({ width, enabled: active && !zoomed, onSpeedChange });
+  const item = photo.projectId ? itemById(photo.projectId, photo.id) : undefined;
+  const originalState = useDownloadState(item ? variantKey(item, 'original') : null);
+  const originalReady = originalState?.phase === 'done';
 
   useEffect(() => {
     retried.current = false;
@@ -56,14 +61,19 @@ export function VideoPage({
       setUri(known);
       return;
     }
-    const item = itemById(photo.projectId, photo.id);
-    if (item) {
-      const cached = cachedVariant(item, 'playback');
+    const current = itemById(photo.projectId, photo.id);
+    if (current) {
+      const original = cachedVariant(current, 'original');
+      if (original) {
+        setUri(original);
+        return;
+      }
+      const cached = cachedVariant(current, 'playback');
       if (cached) {
         setUri(cached);
         return;
       }
-      void keepVariant(item, 'playback', DOWNLOAD_PRIORITY.focused);
+      void keepVariant(current, 'playback', DOWNLOAD_PRIORITY.focused);
     }
     let live = true;
     void playbackLink(photo.projectId, photo.id).then((fresh) => {
@@ -72,7 +82,7 @@ export function VideoPage({
     return () => {
       live = false;
     };
-  }, [active, photo.id, photo.projectId, photo.playbackUrl]);
+  }, [active, originalReady, photo.id, photo.projectId, photo.playbackUrl]);
 
   const reload = useCallback(() => {
     if (retried.current || !photo.projectId) return;

@@ -62,11 +62,6 @@ export type Analysis = {
   words?: AnalysisSegment[] | null;
 };
 
-export type DownloadLink = {
-  itemId: ProjectItemId;
-  url: string;
-};
-
 export type PreviewSize = 'small' | 'middle' | 'large';
 export type ItemLinkVariant = 'large' | 'detail' | 'playback' | 'original';
 

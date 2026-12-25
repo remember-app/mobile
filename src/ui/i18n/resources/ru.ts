@@ -52,6 +52,18 @@ export const ru: typeof en = {
     loadFailed: 'Не удалось загрузить',
     saveFailed: 'Не удалось сохранить',
   },
+  media: {
+    processing: 'Обрабатывается…',
+    processingFailed: 'Не удалось обработать',
+    downloading: 'Скачиваем…',
+    saving: 'Сохраняем…',
+    saved: 'Сохранено',
+    preparing: 'Готовим к отправке…',
+    downloadFailed: 'Не удалось скачать',
+    shareFailed: 'Не удалось поделиться',
+    shareProcessing: 'Ещё обрабатываются: {{count}}. Попробуйте позже.',
+    originalLoaded: 'Оригинал загружен',
+  },
   onboarding: {
     welcome: {
       continue: 'Продолжить с почтой',
@@ -87,6 +99,8 @@ export const ru: typeof en = {
   },
   home: {
     profile: 'Профиль',
+    sortDate: 'Сортировка: по дате',
+    sortRecent: 'Сортировка: по недавним',
     create: 'Новое воспоминание',
     emptyTitle: 'Пока пусто',
     emptyText: 'Создайте воспоминание — и сюда начнут стекаться кадры.',
@@ -177,6 +191,7 @@ export const ru: typeof en = {
     select: 'Выбрать файлы',
     selected: 'Выбрано: {{count}}',
     saved: 'Сохранено кадров: {{count}}',
+    saveFailed: 'Не удалось сохранить: {{count}}',
     deleteFailed: 'Не удалось удалить: {{failed}}',
     uploadsFailed: 'Не удалось загрузить: {{count}}',
     deriveFailed: 'Не удалось обработать: {{count}}',
@@ -245,6 +260,11 @@ export const ru: typeof en = {
   storageOffer: {
     title: 'Не хватает места',
     message: 'Не хватает {{amount}}. Поделиться хранилищем из личного запаса?',
+    uploadTitle: 'Не хватает хранилища',
+    uploadMessage:
+      'Файлы не помещаются в хранилище воспоминания. Не хватает {{amount}}. Добавить хранилище или поделиться из личного запаса?',
+    add: 'Добавить хранилище',
+    later: 'Позже',
     failed: 'Не удалось поделиться хранилищем',
     insufficient: 'В личном запасе не хватает хранилища',
   },
@@ -305,6 +325,7 @@ export const ru: typeof en = {
     downloading: 'Скачивается из iCloud',
     queued: 'В очереди',
     uploading: 'Загружается',
+    storageBlocked: 'Ждёт хранилище',
     failed: 'Не удалось',
     done: 'Готово',
     cancel: 'Отменить',
@@ -391,6 +412,7 @@ export const ru: typeof en = {
       allFrames: 'Все кадры',
       download: 'Скачать',
       downloading: 'Скачиваем…',
+      original: 'Подгрузить оригинал',
       noMusic: 'Без музыки',
       unavailable: 'Ролик недоступен',
     },

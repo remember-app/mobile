@@ -1,4 +1,4 @@
-import { localPlaybackOf, previewLink, previewSourceOf } from '@/functionality';
+import { localPlaybackOf, previewLink } from '@/functionality';
 import type { DeviceAsset } from '@/integrations/media-library';
 import { type Item, itemDate, itemThumb } from '@/models';
 import { duration } from '@/ui/format';
@@ -46,6 +46,7 @@ export function viewerOf(item: Item, media?: GalleryMedia): ViewerPhoto {
     width: item.media.meta.dimensions?.width,
     height: item.media.meta.dimensions?.height,
     capturedAt: itemDate(item),
+    derive: item.derive,
   };
 }
 
@@ -53,8 +54,8 @@ export function deviceTileOf(asset: DeviceAsset): Photo {
   const video = asset.kind === 'video';
   return {
     id: asset.id,
-    source: previewSourceOf(asset),
-    localOnly: asset.uri.startsWith('ph://'),
+    source: asset.uri,
+    photoLibrary: asset.uri.startsWith('ph://'),
     video,
     playbackUrl: video ? asset.uri : null,
     note: video && asset.duration !== null ? duration(asset.duration) : undefined,
@@ -68,7 +69,7 @@ export function deviceViewerOf(asset: DeviceAsset): ViewerPhoto {
   const video = asset.kind === 'video';
   return {
     id: asset.id,
-    preview: previewSourceOf(asset),
+    preview: asset.uri,
     source: asset.uri,
     thumb: asset.uri,
     cloud: asset.uri.startsWith('ph://'),

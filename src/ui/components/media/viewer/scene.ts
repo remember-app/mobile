@@ -2,7 +2,6 @@ import { createContext, useContext } from 'react';
 
 export type ViewerScene = {
   details: Record<string, string>;
-  originals: Record<string, string>;
   hdIndex: number;
   qualityOn: boolean;
   videoActive: boolean;

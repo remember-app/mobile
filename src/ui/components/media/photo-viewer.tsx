@@ -1,12 +1,5 @@
 import { setStatusBarHidden } from 'expo-status-bar';
-import {
-  Check,
-  Download,
-  Ellipsis,
-  ImageDown,
-  Image as ImageGlyph,
-  Trash2,
-} from 'lucide-react-native';
+import { Check, Download, Ellipsis, ImageDown, Trash2 } from 'lucide-react-native';
 import {
   type ReactNode,
   useCallback,
@@ -18,7 +11,13 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type ScrollViewInstance, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  Alert,
+  type ScrollViewInstance,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
   GestureViewer,
@@ -47,15 +46,17 @@ import {
   keepVariant,
   saveItemToPhone,
   setVideoMuted,
+  variantKey,
 } from '@/functionality';
 import { confirmAction } from '@/ui/confirm';
 import { fullDay, time } from '@/ui/format';
-import { useVideoMuted } from '@/ui/hooks';
+import { useDownloadState, useSaveState, useVideoMuted } from '@/ui/hooks';
 import { useImmersive } from '@/ui/immersive';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Text } from '@/ui/kit/primitives/text';
 import { photo, radius, space, useTheme } from '@/ui/theme';
+import { ActionProgress, ImageChecked } from './action-status';
 import { PhotoInfo } from './info/photo-info';
 import type { Rect } from './photo-grid';
 import { PhotoStrip, STRIP_PITCH } from './photo-strip';
@@ -119,46 +120,6 @@ const itemDimensions: GestureViewerItemDimensionsResolver<ViewerPhoto> = (photo)
   return size ? { width: size.width, height: size.height } : undefined;
 };
 
-function ImageChecked({
-  size = 24,
-  color,
-  strokeWidth = 2,
-  fill,
-}: {
-  size?: number;
-  color?: string;
-  strokeWidth?: number;
-  fill?: string;
-}) {
-  const { color: themeColor } = useTheme();
-  const badge = Math.round(size * 0.5);
-  return (
-    <View style={{ width: size, height: size }}>
-      <ImageGlyph
-        size={size}
-        color={color ?? themeColor.paper}
-        strokeWidth={strokeWidth}
-        fill={fill}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          right: -2,
-          bottom: -2,
-          width: badge + 4,
-          height: badge + 4,
-          borderRadius: (badge + 4) / 2,
-          backgroundColor: themeColor.surface,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Check size={badge} color={color ?? themeColor.paper} strokeWidth={strokeWidth + 0.6} />
-      </View>
-    </View>
-  );
-}
-
 export function PhotoViewer({
   photos,
   initialIndex,
@@ -201,10 +162,14 @@ export function PhotoViewer({
       : opening;
   const index = Math.max(0, liveIndex);
   const currentPhoto = viewPhotos[index];
+  const activeItem = currentPhoto?.projectId
+    ? itemById(currentPhoto.projectId, currentPhoto.id)
+    : undefined;
+  const originalDownload = useDownloadState(activeItem ? variantKey(activeItem, 'original') : null);
+  const saveState = useSaveState(activeItem?.id);
+  const currentOriginal = activeItem ? cachedVariant(activeItem, 'original') : null;
   const [hdIndex, setHdIndex] = useState(-1);
   const [details, setDetails] = useState<Record<string, string>>({});
-  const [originals, setOriginals] = useState<Record<string, string>>({});
-  const [originalProgress, setOriginalProgress] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [info, setInfo] = useState(false);
@@ -264,6 +229,8 @@ export function PhotoViewer({
   const selectAnim = useSharedValue(selected === undefined ? 0 : 1);
   const leaving = useRef(false);
   const zoomedRef = useRef(false);
+  const menuOpenRef = useRef(menuOpen);
+  menuOpenRef.current = menuOpen;
   const shownId = useRef(viewPhotos[start]?.id ?? null);
   const indexRef = useRef(index);
   indexRef.current = index;
@@ -296,7 +263,6 @@ export function PhotoViewer({
 
   useEffect(() => {
     setMenuOpen(false);
-    setOriginalProgress(null);
   }, [currentPhoto?.id]);
 
   useEffect(() => {
@@ -353,10 +319,10 @@ export function PhotoViewer({
 
   useEffect(() => {
     const photo = viewPhotos[index];
-    if (!photo || photo.video || !photo.projectId || originals[photo.id]) return;
+    if (!photo || photo.video || !photo.projectId) return;
     const item = itemById(photo.projectId, photo.id);
     if (!item) return;
-    const cached = cachedVariant(item, 'detail');
+    const cached = cachedVariant(item, 'original') ?? cachedVariant(item, 'detail');
     if (cached) {
       setDetails((was) => (was[photo.id] ? was : { ...was, [photo.id]: cached }));
       return;
@@ -370,7 +336,14 @@ export function PhotoViewer({
     return () => {
       live = false;
     };
-  }, [index, originals, viewPhotos]);
+  }, [index, viewPhotos]);
+
+  useEffect(() => {
+    if (!currentPhoto || currentPhoto.video || !currentOriginal) return;
+    const id = currentPhoto.id;
+    if (details[id] === currentOriginal) return;
+    setDetails((was) => (was[id] === currentOriginal ? was : { ...was, [id]: currentOriginal }));
+  }, [currentOriginal, currentPhoto, details]);
 
   useEffect(() => {
     if (!qualityOn) return;
@@ -563,6 +536,10 @@ export function PhotoViewer({
   activeVideoRef.current = activeVideo;
   const handleTap = useCallback(
     (event: { item: ViewerPhoto; x: number; y: number }) => {
+      if (menuOpenRef.current) {
+        setMenuOpen(false);
+        return;
+      }
       if (event.item.video && activeVideoRef.current) {
         const insideX = event.x > width * 0.4 && event.x < width * 0.6;
         const insideY = event.y > height * 0.4 && event.y < height * 0.6;
@@ -656,7 +633,6 @@ export function PhotoViewer({
   const scene = useMemo<ViewerScene>(
     () => ({
       details,
-      originals,
       hdIndex,
       qualityOn,
       videoActive: phase === 'open' && flightDone,
@@ -664,7 +640,7 @@ export function PhotoViewer({
       speedMode,
       zoomed,
     }),
-    [details, flightDone, hdIndex, muted, originals, phase, qualityOn, speedMode, zoomed],
+    [details, flightDone, hdIndex, muted, phase, qualityOn, speedMode, zoomed],
   );
 
   const backdrop = useAnimatedStyle(() => {
@@ -742,12 +718,8 @@ export function PhotoViewer({
     };
   });
 
-  const activeItem = currentPhoto?.projectId
-    ? itemById(currentPhoto.projectId, currentPhoto.id)
-    : undefined;
   const menuAvailable = Boolean(currentPhoto && (onDelete || activeItem));
-  const cachedOriginal = activeItem ? cachedVariant(activeItem, 'original') : null;
-  const originalLoaded = Boolean(currentPhoto && (originals[currentPhoto.id] ?? cachedOriginal));
+  const originalLoaded = Boolean(currentOriginal);
 
   const deleteCurrent = () => {
     const photo = currentPhoto;
@@ -762,35 +734,26 @@ export function PhotoViewer({
 
   const saveCurrent = () => {
     if (!activeItem) return;
-    setMenuOpen(false);
-    void saveItemToPhone(activeItem);
+    void saveItemToPhone(activeItem).then((saved) => {
+      if (saved) setMenuOpen(false);
+      else Alert.alert(t('action.save'), t('common.saveFailed'));
+    });
   };
 
   const toggleOriginal = () => {
     const photo = currentPhoto;
     if (!photo || !activeItem) return;
-    setMenuOpen(false);
     if (originalLoaded) {
-      const local = originals[photo.id] ?? cachedOriginal;
-      if (!local) return;
-      setDetails((was) => ({ ...was, [photo.id]: local }));
-      setHdIndex(index);
+      if (currentOriginal) {
+        setDetails((was) => ({ ...was, [photo.id]: currentOriginal }));
+        setHdIndex(index);
+      }
+      setMenuOpen(false);
       return;
     }
-    setOriginalProgress(0);
-    void keepVariant(
-      activeItem,
-      'original',
-      DOWNLOAD_PRIORITY.focused,
-      ({ bytesWritten, totalBytes }) => {
-        setOriginalProgress(totalBytes > 0 ? Math.min(1, bytesWritten / totalBytes) : 0.1);
-      },
-    ).then((local) => {
-      setOriginalProgress(null);
-      if (!local) return;
-      setOriginals((was) => ({ ...was, [photo.id]: local }));
-      setDetails((was) => ({ ...was, [photo.id]: local }));
-      setHdIndex(index);
+    void keepVariant(activeItem, 'original', DOWNLOAD_PRIORITY.focused).then((local) => {
+      if (local) setMenuOpen(false);
+      else Alert.alert(t('action.original'), t('media.downloadFailed'));
     });
   };
 
@@ -951,6 +914,23 @@ export function PhotoViewer({
                   </Text>
                 </View>
               ) : null}
+              {currentPhoto &&
+              (currentPhoto.derive === 'queued' ||
+                currentPhoto.derive === 'running' ||
+                currentPhoto.derive === 'failed') ? (
+                <View
+                  style={[
+                    styles.statusPill,
+                    { backgroundColor: theme.color.surface, borderColor: theme.color.line },
+                  ]}
+                >
+                  <Text role="meta" numberOfLines={1}>
+                    {currentPhoto.derive === 'failed'
+                      ? t('media.processingFailed')
+                      : t('media.processing')}
+                  </Text>
+                </View>
+              ) : null}
             </View>
             <View style={styles.hudRight}>
               {selected !== undefined && onSelect ? (
@@ -993,37 +973,43 @@ export function PhotoViewer({
                 />
               ) : null}
               {activeItem ? (
-                <IconButton
-                  icon={Download}
-                  label={t('action.save')}
-                  tone="surface"
-                  size={44}
-                  onPress={saveCurrent}
-                />
+                saveState?.phase === 'downloading' || saveState?.phase === 'saving' ? (
+                  <ActionProgress
+                    progress={
+                      saveState.phase === 'saving' || originalDownload?.phase === 'queued'
+                        ? null
+                        : (originalDownload?.progress ?? 0)
+                    }
+                    label={t(saveState.phase === 'saving' ? 'media.saving' : 'media.downloading')}
+                  />
+                ) : (
+                  <IconButton
+                    icon={saveState?.phase === 'done' ? Check : Download}
+                    label={saveState?.phase === 'done' ? t('media.saved') : t('action.save')}
+                    tone="surface"
+                    size={44}
+                    on={saveState?.phase === 'done' ? true : undefined}
+                    onPress={saveCurrent}
+                  />
+                )
               ) : null}
               {activeItem ? (
-                originalProgress === null ? (
+                originalDownload?.phase === 'queued' ||
+                originalDownload?.phase === 'downloading' ? (
+                  <ActionProgress
+                    progress={
+                      originalDownload.phase === 'queued' ? null : originalDownload.progress
+                    }
+                    label={t('media.downloading')}
+                  />
+                ) : (
                   <IconButton
                     icon={originalLoaded ? ImageChecked : ImageDown}
-                    label={t('action.original')}
+                    label={originalLoaded ? t('media.originalLoaded') : t('action.original')}
                     tone="surface"
                     size={44}
                     onPress={toggleOriginal}
                   />
-                ) : (
-                  <View style={[styles.progressRound, { backgroundColor: theme.color.surface }]}>
-                    <View style={[styles.progressTrack, { backgroundColor: theme.color.line }]}>
-                      <View
-                        style={[
-                          styles.progressFill,
-                          {
-                            width: 28 * Math.max(0.05, originalProgress),
-                            backgroundColor: theme.color.accent,
-                          },
-                        ]}
-                      />
-                    </View>
-                  </View>
                 )
               ) : null}
             </Animated.View>
@@ -1102,27 +1088,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
+  statusPill: {
+    minHeight: 28,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: space.s3,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+  },
   menu: {
     position: 'absolute',
     alignItems: 'flex-end',
     gap: space.s2,
     zIndex: 6,
-  },
-  progressRound: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  progressTrack: {
-    width: 28,
-    height: 4,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: 4,
-    borderRadius: 2,
   },
 });

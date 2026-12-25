@@ -1,6 +1,6 @@
 import { onSignOut, requireToken } from '@/functionality/auth/session';
 import { itemLinks } from '@/integrations/api';
-import { cachedFile, keepFile } from '@/integrations/files/media-cache';
+import { cachedFile, downloadKeyOf, keepFile } from '@/integrations/files/media-cache';
 import { hasVariant, type Item, type ItemLinkVariant } from '@/models';
 import type { ProjectId, ProjectItemId } from '@/types/id';
 
@@ -135,10 +135,25 @@ function extensionOf(item: Item, variant: ItemLinkVariant): string {
   return item.media.format;
 }
 
-export function cachedVariant(item: Item, variant: ItemLinkVariant): string | null {
+function fileOf(item: Item, variant: ItemLinkVariant) {
   const id = mediaIdOf(item, variant);
   if (!id || !hasVariant(item, variant)) return null;
-  return cachedFile({ id, ext: extensionOf(item, variant), group: item.projectId });
+  return { id, ext: extensionOf(item, variant), group: item.projectId };
+}
+
+export function variantKey(item: Item, variant: ItemLinkVariant): string | null {
+  const file = fileOf(item, variant);
+  return file ? downloadKeyOf(file) : null;
+}
+
+/** Сжатая версия кадра: то, чем делимся и что показываем до оригинала. */
+export function compressedVariantOf(item: Item): ItemLinkVariant {
+  return item.kind === 'photo' ? 'detail' : 'playback';
+}
+
+export function cachedVariant(item: Item, variant: ItemLinkVariant): string | null {
+  const file = fileOf(item, variant);
+  return file ? cachedFile(file) : null;
 }
 
 export function keepVariant(
@@ -147,18 +162,9 @@ export function keepVariant(
   priority = 0,
   onProgress?: (progress: { bytesWritten: number; totalBytes: number }) => void,
 ): Promise<string | null> {
-  const id = mediaIdOf(item, variant);
-  if (!id || !hasVariant(item, variant)) return Promise.resolve(null);
-  return keepFile(
-    {
-      id,
-      ext: extensionOf(item, variant),
-      group: item.projectId,
-      priority,
-    },
-    (fresh) => resolveLink(item, variant, fresh),
-    onProgress,
-  );
+  const file = fileOf(item, variant);
+  if (!file) return Promise.resolve(null);
+  return keepFile({ ...file, priority }, (fresh) => resolveLink(item, variant, fresh), onProgress);
 }
 
 export function forgetLinks(itemId?: string): void {
