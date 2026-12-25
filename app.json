@@ -2,7 +2,7 @@
   "expo": {
     "name": "Remember",
     "slug": "remember",
-    "version": "0.1.0",
+    "version": "1.1",
     "orientation": "default",
     "icon": "./assets/logo/logo-1024x1024-icon-dark.png",
     "scheme": "remember",
@@ -64,7 +64,10 @@
         {
           "photosPermission": "Remember shows your gallery here so you can pick the photos and videos you add to a memory.",
           "savePhotosPermission": "Remember puts the photos and videos you download from a memory into your gallery.",
-          "granularPermissions": ["photo", "video"]
+          "granularPermissions": [
+            "photo",
+            "video"
+          ]
         }
       ],
       [
