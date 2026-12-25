@@ -1,12 +1,10 @@
 import { CheckCircle2 } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { networkState, refreshNetwork } from '@/functionality';
-import { health } from '@/integrations/api';
 import { useNetwork } from '@/ui/hooks';
 import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { Text } from '@/ui/kit/primitives/text';
@@ -18,9 +16,6 @@ const CONNECTING = 2;
 const CONNECTED = 3;
 
 const SHOWN_MS = 2400;
-const NETWORK_POLL_MS = 2000;
-const PLATEAU_MS = 20000;
-const DELAYS = [100, 200, 500, 1000, 2000, 4000, 8000, 16000];
 
 type Phase = 'hidden' | 'no-network' | 'waiting' | 'checking' | 'connected';
 
@@ -37,75 +32,26 @@ export function NetworkBanner() {
   ];
   const [phase, setPhase] = useState<Phase>('hidden');
   const [widths, setWidths] = useState([0, 0, 0, 0]);
-  const phaseRef = useRef<Phase>(phase);
-  const running = useRef(false);
-  phaseRef.current = phase;
   const widest = Math.max(...widths);
 
-  const check = useCallback(async (progress: boolean): Promise<boolean> => {
-    if (running.current) return false;
-    running.current = true;
-    if (progress) setPhase('checking');
-    try {
-      await refreshNetwork();
-      if (networkState().status !== 'online') {
-        setPhase('no-network');
-        return false;
-      }
-      const reachable = await health().then(
-        () => true,
-        () => false,
-      );
-      if (networkState().status !== 'online') {
-        setPhase('no-network');
-        return false;
-      }
-      if (reachable) {
-        setPhase(phaseRef.current === 'hidden' ? 'hidden' : 'connected');
-        return true;
-      }
-      setPhase('waiting');
-      return false;
-    } finally {
-      running.current = false;
-    }
-  }, []);
-
   useEffect(() => {
-    if (network.status === 'unknown') return;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let attempt = 0;
-
     if (network.status === 'offline') {
       setPhase('no-network');
-      const poll = () => {
-        timer = setTimeout(async () => {
-          if (!live) return;
-          await refreshNetwork();
-          if (live) poll();
-        }, NETWORK_POLL_MS);
-      };
-      poll();
-      return () => {
-        live = false;
-        if (timer) clearTimeout(timer);
-      };
+      return;
     }
-
-    const run = async () => {
-      const reachable = await check(attempt > 0);
-      if (!live || reachable) return;
-      const delay = attempt < DELAYS.length ? DELAYS[attempt] : PLATEAU_MS;
-      attempt += 1;
-      timer = setTimeout(() => void run(), delay);
-    };
-    void run();
-    return () => {
-      live = false;
-      if (timer) clearTimeout(timer);
-    };
-  }, [check, network.status]);
+    if (network.status !== 'online') return;
+    if (network.server === 'unreachable') {
+      setPhase(network.checking ? 'checking' : 'waiting');
+      return;
+    }
+    if (network.server === 'reachable') {
+      setPhase((was) => (was === 'hidden' ? 'hidden' : 'connected'));
+      return;
+    }
+    if (network.checking) {
+      setPhase((was) => (was === 'hidden' ? 'hidden' : 'checking'));
+    }
+  }, [network.status, network.server, network.checking]);
 
   useEffect(() => {
     if (phase !== 'connected') return;

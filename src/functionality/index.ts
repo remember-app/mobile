@@ -153,6 +153,7 @@ export {
   networkState,
   refreshNetwork,
   setNetworkOverride,
+  subscribeConnection,
   subscribeNetwork,
 } from './network/network';
 export {

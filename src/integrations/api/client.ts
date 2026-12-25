@@ -76,23 +76,46 @@ export function onSessionRefused(listener: (token: string) => void): () => void 
   };
 }
 
+type OutcomeListener = (reachable: boolean, startedAt: number) => void;
+const outcomeListeners = new Set<OutcomeListener>();
+
+export function onApiOutcome(listener: OutcomeListener): () => void {
+  outcomeListeners.add(listener);
+  return () => {
+    outcomeListeners.delete(listener);
+  };
+}
+
+function reportOutcome(reachable: boolean, startedAt: number): void {
+  for (const listener of outcomeListeners) listener(reachable, startedAt);
+}
+
 export async function request<T>(
   path: string,
   { method = 'GET', body, token, timeout = config.api.timeoutMs }: Options = {},
 ): Promise<T> {
+  const startedAt = Date.now();
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), timeout);
   try {
-    const response = await fetch(`${config.api.baseUrl}${path}`, {
-      method,
-      headers: {
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: abort.signal,
-    });
-    const text = await response.text();
+    let response: Response;
+    let text: string;
+    try {
+      response = await fetch(`${config.api.baseUrl}${path}`, {
+        method,
+        headers: {
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: abort.signal,
+      });
+      text = await response.text();
+    } catch (error) {
+      reportOutcome(false, startedAt);
+      throw error;
+    }
+    reportOutcome(true, startedAt);
     let parsed: unknown = null;
     try {
       parsed = text ? JSON.parse(text) : null;

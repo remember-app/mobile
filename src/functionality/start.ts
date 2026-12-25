@@ -5,7 +5,7 @@ import { hydrateContacts, loadContacts } from '@/functionality/contact/contacts'
 import { hydrateLabels } from '@/functionality/label/labels';
 import { hydrateMontages } from '@/functionality/montage/montages';
 import { hydrateMovies } from '@/functionality/movie/movies';
-import { isOnline, subscribeNetwork } from '@/functionality/network/network';
+import { isOnline, subscribeConnection } from '@/functionality/network/network';
 import { hydrateMembers } from '@/functionality/project/members';
 import { hydrateProjects, loadProjects } from '@/functionality/project/projects';
 import { registerPush } from '@/functionality/push/push';
@@ -32,7 +32,7 @@ function wire(): void {
   onAppActive(() => {
     void pump();
   });
-  subscribeNetwork(() => {
+  subscribeConnection(() => {
     if (isOnline()) void pump();
   });
   onSignOut(() => {

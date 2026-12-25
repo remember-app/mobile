@@ -2,7 +2,7 @@ export * from './account';
 export * from './analysis';
 export * from './auth';
 export * from './avatar';
-export { ApiError, isApiError, onSessionRefused } from './client';
+export { ApiError, isApiError, onApiOutcome, onSessionRefused } from './client';
 export * from './consumables';
 export * from './contacts';
 export * from './health';
