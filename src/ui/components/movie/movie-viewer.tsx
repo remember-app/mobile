@@ -44,6 +44,7 @@ import {
   VideoLoading,
 } from '@/ui/components/media/viewer/video-controls';
 import { useMovies } from '@/ui/hooks';
+import { useImmersive } from '@/ui/immersive';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { Image } from '@/ui/kit/primitives/image';
 import { Text } from '@/ui/kit/primitives/text';
@@ -68,6 +69,7 @@ export function MovieViewer({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  useImmersive();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const { width, height } = useWindowDimensions();

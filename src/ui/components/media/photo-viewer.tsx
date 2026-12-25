@@ -49,6 +49,7 @@ import {
 } from '@/functionality';
 import { confirmAction } from '@/ui/confirm';
 import { fullDay, time } from '@/ui/format';
+import { useImmersive } from '@/ui/immersive';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Text } from '@/ui/kit/primitives/text';
@@ -174,6 +175,7 @@ export function PhotoViewer({
   onSelect,
 }: Props) {
   const { t } = useTranslation();
+  useImmersive();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const background = theme.name === 'dark' ? photo.viewer : theme.color.surface;

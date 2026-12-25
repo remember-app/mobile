@@ -24,7 +24,7 @@ import { readLanguage, writeLanguage } from '@/functionality/settings/language';
 import { health } from '@/integrations/api';
 import type { ProjectId } from '@/types/id';
 import { maybeCloseOpenRows } from '@/ui/components/common/swipe-row';
-import { NetworkBanner } from '@/ui/components/feedback/network-banner';
+import { NetworkShell } from '@/ui/components/feedback/network-banner';
 import { NoConnection } from '@/ui/components/feedback/no-connection';
 import { useSession } from '@/ui/hooks';
 import { applyLanguage } from '@/ui/i18n';
@@ -131,27 +131,28 @@ export default function RootLayout() {
                     return false;
                   }}
                 >
-                  {gate === 'checking' ? null : gate === 'blocked' ? (
-                    <NoConnection onRetry={() => setAttempt((value) => value + 1)} />
-                  ) : (
-                    <Stack
-                      screenOptions={{
-                        headerShown: false,
-                        animation: 'slide_from_right',
-                        animationDuration: 220,
-                        contentStyle: { backgroundColor: 'transparent' },
-                      }}
-                      screenLayout={({ route, children }) => (
-                        <ScreenSkin
-                          routeName={withoutGroups(route.name)}
-                          projectId={(route.params as { id?: ProjectId } | undefined)?.id}
-                        >
-                          {children}
-                        </ScreenSkin>
-                      )}
-                    />
-                  )}
-                  <NetworkBanner />
+                  <NetworkShell>
+                    {gate === 'checking' ? null : gate === 'blocked' ? (
+                      <NoConnection onRetry={() => setAttempt((value) => value + 1)} />
+                    ) : (
+                      <Stack
+                        screenOptions={{
+                          headerShown: false,
+                          animation: 'slide_from_right',
+                          animationDuration: 220,
+                          contentStyle: { backgroundColor: 'transparent' },
+                        }}
+                        screenLayout={({ route, children }) => (
+                          <ScreenSkin
+                            routeName={withoutGroups(route.name)}
+                            projectId={(route.params as { id?: ProjectId } | undefined)?.id}
+                          >
+                            {children}
+                          </ScreenSkin>
+                        )}
+                      />
+                    )}
+                  </NetworkShell>
                 </View>
               </ThemeProvider>
             </BottomSheetModalProvider>
