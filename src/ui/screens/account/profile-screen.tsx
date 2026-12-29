@@ -84,16 +84,6 @@ const pad = (value: number): string => String(value).padStart(2, '0');
 const stamp = (value: Date): string =>
   `${pad(value.getHours())}:${pad(value.getMinutes())} ${pad(value.getDate())}/${pad(value.getMonth() + 1)}/${value.getFullYear()}`;
 
-const contourOf = (baseUrl: string): 'prod' | 'test' | 'local' => {
-  try {
-    const host = new URL(baseUrl).hostname;
-    if (host === 'test-api.remember-app.fun') return 'test';
-    if (host === 'api.remember-app.fun') return 'prod';
-  } catch {
-    // нечитаемый адрес считаем локальным
-  }
-  return 'local';
-};
 
 export default function ProfileScreen() {
   const { t } = useTranslation();
@@ -231,7 +221,7 @@ export default function ProfileScreen() {
 
   const info = appInfo();
   const buildLabel = `${info.version ?? '—'} (${info.build ?? '—'})`;
-  const contour = contourOf(config.api.baseUrl);
+  const contour = config.contour;
   const apiLabel = `${apiVersion ?? '—'} (${contour})`;
   const lastUpdate = info.updatedAt;
   const versionRows: { label: string; value: string }[] = [

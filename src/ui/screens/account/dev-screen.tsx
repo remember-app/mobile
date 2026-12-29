@@ -103,7 +103,7 @@ export default function DevScreen() {
     }
   };
 
-  if (!__DEV__) return <Redirect href="/" />;
+  if (!config.devTools) return <Redirect href="/" />;
 
   return (
     <Board bar={<AppBar variant="root" title="Разработка" />} body={styles.body}>
