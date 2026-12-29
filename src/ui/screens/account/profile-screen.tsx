@@ -84,7 +84,6 @@ const pad = (value: number): string => String(value).padStart(2, '0');
 const stamp = (value: Date): string =>
   `${pad(value.getHours())}:${pad(value.getMinutes())} ${pad(value.getDate())}/${pad(value.getMonth() + 1)}/${value.getFullYear()}`;
 
-
 export default function ProfileScreen() {
   const { t } = useTranslation();
   const router = useRouter();
