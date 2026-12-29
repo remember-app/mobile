@@ -2,7 +2,7 @@
   "expo": {
     "name": "Remember",
     "slug": "remember",
-    "version": "1.1",
+    "version": "1.2",
     "orientation": "default",
     "icon": "./assets/logo/logo-1024x1024-icon-dark.png",
     "scheme": "remember",
