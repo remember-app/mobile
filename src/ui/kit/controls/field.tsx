@@ -1,17 +1,39 @@
-import { type ComponentRef, createContext, type Ref, useState } from 'react';
-import { StyleSheet, TextInput, type TextInputProps, View } from 'react-native';
+import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
+import { type ComponentRef, type Ref, useCallback, useContext, useRef, useState } from 'react';
+import {
+  Pressable,
+  StyleSheet,
+  TextInput,
+  type TextInputProps,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { font, height, radius, space, themed, type, useTheme } from '@/ui/theme';
-import { useFieldInBar } from '../internal/interaction';
+import { SheetInput } from '../internal/interaction';
 import { Text, TYPE_MOST } from '../primitives/text';
 
 export type FieldState = 'ok' | 'error';
 export type TextInputRef = ComponentRef<typeof TextInput>;
 
-export function focusedField() {
-  return TextInput.State.currentlyFocusedInput?.() ?? null;
+const FACE = { ...type.subtitle, fontFamily: font.medium };
+const NOTE_LINES = 8;
+
+export function noteHeight(fontScale: number): number {
+  return Math.ceil(FACE.lineHeight * NOTE_LINES * Math.min(fontScale, TYPE_MOST)) + space.s2 * 2;
 }
 
-const FACE = { ...type.subtitle, fontFamily: font.medium };
+function useFieldRef(forwarded?: Ref<TextInputRef>) {
+  const own = useRef<TextInputRef>(null);
+  const set = useCallback(
+    (node: TextInputRef | null) => {
+      own.current = node;
+      if (typeof forwarded === 'function') forwarded(node);
+      else if (forwarded) (forwarded as { current: TextInputRef | null }).current = node;
+    },
+    [forwarded],
+  );
+  return [own, set] as const;
+}
 
 export function Field({
   label,
@@ -29,8 +51,11 @@ export function Field({
   const [focused, setFocused] = useState(false);
   const theme = useTheme();
   const styles = useStyles();
+  const { fontScale } = useWindowDimensions();
+  const sheet = useContext(SheetInput);
+  const Input = sheet ? (BottomSheetTextInput as unknown as typeof TextInput) : TextInput;
+  const [own, setRef] = useFieldRef(inputRef);
   const disabled = input.editable === false;
-  useFieldInBar();
   return (
     <View style={styles.field}>
       <View
@@ -47,12 +72,13 @@ export function Field({
             {prefix}
           </Text>
         ) : null}
-        <TextInput
-          ref={inputRef}
+        <Input
+          ref={setRef}
           accessibilityLabel={label}
           placeholderTextColor={theme.color.faint}
           maxFontSizeMultiplier={TYPE_MOST}
           {...input}
+          pointerEvents={focused || disabled ? 'auto' : 'none'}
           onFocus={(event) => {
             setFocused(true);
             onFocus?.(event);
@@ -64,10 +90,19 @@ export function Field({
           style={[
             styles.input,
             FACE,
+            input.multiline ? styles.note : null,
+            input.multiline ? { maxHeight: noteHeight(fontScale) } : null,
             { color: disabled ? theme.color.faint : theme.color.paper },
             style,
           ]}
         />
+        {!focused && !disabled ? (
+          <Pressable
+            accessible={false}
+            onPress={() => own.current?.focus()}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -97,7 +132,7 @@ export function CodeField({
   const [focused, setFocused] = useState(false);
   const theme = useTheme();
   const styles = useStyles();
-  useFieldInBar();
+  const [own, setRef] = useFieldRef(inputRef);
   return (
     <View style={styles.field}>
       <View style={styles.code}>
@@ -122,7 +157,7 @@ export function CodeField({
           </View>
         ))}
         <TextInput
-          ref={inputRef}
+          ref={setRef}
           accessibilityLabel={label}
           value={value}
           onChangeText={(next) =>
@@ -140,6 +175,7 @@ export function CodeField({
             : { textContentType: 'oneTimeCode' as const, autoComplete: 'one-time-code' as const })}
           maxFontSizeMultiplier={TYPE_MOST}
           autoFocus={autoFocus}
+          pointerEvents={focused ? 'auto' : 'none'}
           onFocus={() => {
             setFocused(true);
             onFocus?.();
@@ -149,6 +185,13 @@ export function CodeField({
           selectionColor="transparent"
           style={[StyleSheet.absoluteFill, styles.codeInput]}
         />
+        {!focused ? (
+          <Pressable
+            accessible={false}
+            onPress={() => own.current?.focus()}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -160,8 +203,6 @@ const AREA_EDGE = 1 + space.s4;
 export function areaSight(fontScale: number): number {
   return AREA_EDGE * 2 + 3 * AREA_LINE * Math.min(fontScale, TYPE_MOST);
 }
-
-export const AreaRoom = createContext<number | null>(null);
 
 const useStyles = themed(({ color }) =>
   StyleSheet.create({
@@ -176,6 +217,7 @@ const useStyles = themed(({ color }) =>
       borderWidth: 1,
     },
     input: { flex: 1, minWidth: 0, paddingVertical: space.s2 },
+    note: { textAlignVertical: 'top' },
     code: { flexDirection: 'row', gap: space.s2 },
     cell: {
       flex: 1,

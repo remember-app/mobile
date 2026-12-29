@@ -27,7 +27,8 @@ export type SongsPageResponse = PageResponse<SongResponse>;
 export type GenerateSongResponse = {
   song: SongResponse;
   charge: {
-    quote: number;
+    estimate: number;
+    maximum: number;
     actual: number | null;
     status: 'quoted' | 'charged' | 'cancelled';
   };

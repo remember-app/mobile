@@ -72,16 +72,8 @@ export default function MovieFramesScreen() {
 
   const bar = <BackBar title={t('montage.movie.framesTitle')} />;
 
-  const refresh = () =>
-    Promise.allSettled([
-      loadMovies(projectId, true),
-      loadGallery(projectId, true),
-      loadLabels(projectId, true),
-      loadMembers(projectId, true),
-    ]);
-
   if (photos.length === 0) {
-    return <Board bar={bar} refresh={refresh} />;
+    return <Board bar={bar} />;
   }
 
   return (
@@ -93,7 +85,6 @@ export default function MovieFramesScreen() {
       onClose={galleryScreen.onClose}
       onIndex={galleryScreen.onIndex}
       measureRef={galleryScreen.measureTile}
-      refresh={refresh}
       selection={selection}
       info={mediaInfo}
       hud={{

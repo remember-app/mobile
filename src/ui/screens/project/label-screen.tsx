@@ -85,13 +85,6 @@ export default function LabelScreen() {
         onClose={galleryScreen.close}
         onIndex={galleryScreen.onIndex}
         measureRef={galleryScreen.measureTile}
-        refresh={() =>
-          Promise.allSettled([
-            loadLabels(projectId, true),
-            loadMembers(projectId, true),
-            refreshGalleryAll(projectId, true),
-          ])
-        }
         selection={selection}
         hud={{
           showWhenEmpty: true,

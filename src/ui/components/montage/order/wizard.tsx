@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 
 import type { MontageLevel } from '@/models';
 import { StepDots } from '@/ui/components/onboarding/steps';
+import { KeyboardScroll } from '@/ui/kit/chrome/keyboard-scroll';
 import { ActionBar } from '@/ui/kit/controls/action-bar';
 import { Button } from '@/ui/kit/controls/button';
 import { space, themed, useTheme } from '@/ui/theme';
@@ -83,11 +84,11 @@ export function OrderScroll({
 }) {
   const styles = useStyles();
   return (
-    <ScrollView
+    <KeyboardScroll
       contentContainerStyle={[styles.page, { paddingTop: top + space.s4, paddingBottom: bottom }]}
     >
       {children}
-    </ScrollView>
+    </KeyboardScroll>
   );
 }
 

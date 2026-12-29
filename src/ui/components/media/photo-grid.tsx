@@ -7,16 +7,14 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
 } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { cachedUrl, DOWNLOAD_PRIORITY, keepUrl } from '@/integrations/files/media-cache';
 import type { DeriveStatus } from '@/models';
-import { useTheme } from '@/ui/theme';
 import {
   cellPoint,
   cellPosition,
@@ -32,7 +30,6 @@ const DRAG_START_X = 8;
 const DRAG_FAIL_Y = 10;
 const AUTO_SCROLL_EDGE = 72;
 const AUTO_SCROLL_SPEED = 900;
-const PULL_DISTANCE = 24;
 
 export type Photo = {
   id: string;
@@ -84,9 +81,7 @@ type Props = {
   onLoadOlder?: () => void;
   /** С какого края приходят старшие кадры: по умолчанию сверху. */
   olderAt?: 'start' | 'end';
-  /** Насколько список отведён от нижнего края: 0 — виден конец списка. */
   onScroll?: (offset: number) => void;
-  refresh?: () => unknown;
 };
 
 type ListItem = { key: string; index: number; photo: Photo | null };
@@ -132,23 +127,7 @@ export function PhotoGrid({
   onLoadOlder,
   olderAt = 'start',
   onScroll,
-  refresh,
 }: Props) {
-  const { color } = useTheme();
-  const [refreshing, setRefreshing] = useState(false);
-  const refreshingRef = useRef(false);
-  const pullRef = useRef<(() => void) | null>(null);
-  pullRef.current = refresh
-    ? () => {
-        if (refreshingRef.current) return;
-        refreshingRef.current = true;
-        setRefreshing(true);
-        void Promise.resolve(refresh()).finally(() => {
-          refreshingRef.current = false;
-          setRefreshing(false);
-        });
-      }
-    : null;
   const topPad = padding?.top ?? 0;
   const bottomPad = padding?.bottom ?? 0;
   const { width } = useWindowDimensions();
@@ -535,12 +514,6 @@ export function PhotoGrid({
             contentHeightRef.current = content;
             onScroll?.(offset);
           }}
-          onScrollEndDrag={(event) => {
-            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-            // Список перевёрнут: его верх визуально — конец содержимого.
-            const max = Math.max(0, contentSize.height - layoutMeasurement.height);
-            if (contentOffset.y > max + PULL_DISTANCE) pullRef.current?.();
-          }}
           scrollEventThrottle={16}
           contentContainerStyle={{ paddingTop: bottomPad, paddingBottom: topPad }}
           style={styles.list}
@@ -597,20 +570,12 @@ export function PhotoGrid({
             );
           }}
         />
-        {refreshing ? (
-          <ActivityIndicator
-            pointerEvents="none"
-            color={color.muted}
-            style={[styles.refresh, { top: Math.max(12, topPad - 44) }]}
-          />
-        ) : null}
       </View>
     </GestureDetector>
   );
 }
 
 const styles = StyleSheet.create({
-  refresh: { position: 'absolute', alignSelf: 'center', zIndex: 5 },
   root: {
     flex: 1,
     overflow: 'hidden',

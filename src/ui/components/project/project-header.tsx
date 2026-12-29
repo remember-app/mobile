@@ -84,56 +84,56 @@ export function ProjectHeader({
 
   return (
     <View style={styles.bar} onLayout={(event) => setFull(event.nativeEvent.layout.width)}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t('montage.title')}
-        onPress={() =>
-          router.navigate({ pathname: '/project/[id]/movies', params: { id: projectId } })
-        }
-        style={({ pressed }) => (pressed && !reduced ? PRESS : null)}
+      <Animated.View
+        style={[
+          styles.capsule,
+          capsule,
+          { backgroundColor: color.surface, borderColor: color.line },
+        ]}
       >
-        <Animated.View
-          style={[
-            styles.capsule,
-            capsule,
-            { backgroundColor: color.surface, borderColor: color.line },
-          ]}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('montage.title')}
+          onPress={() =>
+            router.navigate({ pathname: '/project/[id]/movies', params: { id: projectId } })
+          }
+          style={({ pressed }) => (pressed && !reduced ? PRESS : null)}
         >
           <HeaderTitle
             title={title}
             icon={<Clapperboard size={18} color={color.paper} />}
             maxWidth={widest || undefined}
           />
-          {current ? (
-            <Animated.View style={[styles.strip, strip]}>
-              <NotificationCard notification={current} width={Math.max(0, expanded - 2)} />
-            </Animated.View>
-          ) : shown.length > 0 ? (
-            <Animated.View style={[styles.strip, strip]}>
-              <View style={styles.row}>
-                {shown.map((montage) => {
-                  const movie = movieOfMontage(movies.items, montage.id);
-                  return (
-                    <View key={montage.id} style={{ width: card }}>
-                      <MontageCard
-                        montage={montage}
-                        movie={movie}
-                        onPress={() => {
-                          if (montage.status === 'done' && movie) {
-                            onMovie(movie.id);
-                            return;
-                          }
-                          openMontage(router, projectId, montage);
-                        }}
-                      />
-                    </View>
-                  );
-                })}
-              </View>
-            </Animated.View>
-          ) : null}
-        </Animated.View>
-      </Pressable>
+        </Pressable>
+        {current ? (
+          <Animated.View style={[styles.strip, strip]}>
+            <NotificationCard notification={current} width={Math.max(0, expanded - 2)} />
+          </Animated.View>
+        ) : shown.length > 0 ? (
+          <Animated.View style={[styles.strip, strip]}>
+            <View style={styles.row}>
+              {shown.map((montage) => {
+                const movie = movieOfMontage(movies.items, montage.id);
+                return (
+                  <View key={montage.id} style={{ width: card }}>
+                    <MontageCard
+                      montage={montage}
+                      movie={movie}
+                      onPress={() => {
+                        if (montage.status === 'done' && movie) {
+                          onMovie(movie.id);
+                          return;
+                        }
+                        openMontage(router, projectId, montage);
+                      }}
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          </Animated.View>
+        ) : null}
+      </Animated.View>
       <View pointerEvents="box-none" style={styles.buttons}>
         <View style={styles.side}>
           <Animated.View

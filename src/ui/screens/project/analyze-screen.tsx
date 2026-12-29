@@ -32,7 +32,7 @@ import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { Text } from '@/ui/kit/primitives/text';
 import { radius, space, useTheme } from '@/ui/theme';
 
-type Quote = { queued: number; quote: number };
+type Quote = { queued: number; estimate: number; maximum: number };
 
 export default function AnalyzeScreen() {
   const { t } = useTranslation();
@@ -149,7 +149,11 @@ export default function AnalyzeScreen() {
       }
       Alert.alert(
         t('montage.analysisConfirmTitle'),
-        t('montage.analysisConfirmText', { count: selection.ids.size, amount: money(next.quote) }),
+        t('montage.analysisConfirmText', {
+          count: selection.ids.size,
+          estimate: money(next.estimate),
+          maximum: money(next.maximum),
+        }),
         [
           { text: t('action.cancel'), style: 'cancel' },
           { text: t('montage.analyze'), onPress: () => void start(token) },
@@ -171,14 +175,6 @@ export default function AnalyzeScreen() {
       onClose={galleryScreen.onClose}
       onIndex={galleryScreen.onIndex}
       measureRef={galleryScreen.measureTile}
-      refresh={() =>
-        Promise.allSettled([
-          loadLabels(projectId, true),
-          loadMembers(projectId, true),
-          refreshGalleryAll(projectId, true),
-          refreshSession(true),
-        ])
-      }
       onSelect={selectPhoto}
       selection={selection}
       info={mediaInfo}
@@ -226,7 +222,7 @@ export default function AnalyzeScreen() {
             selection.ids.size > 0
               ? t('montage.analyzeCount', {
                   count: selection.ids.size,
-                  amount: money(quote?.quote ?? 0),
+                  amount: money(quote?.maximum ?? 0),
                 })
               : t('montage.order.selectAll'),
           onPress: () => {

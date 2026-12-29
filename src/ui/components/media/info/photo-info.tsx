@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import { type SharedValue, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { KeyboardScroll } from '@/ui/kit/chrome/keyboard-scroll';
 import { photo, space, themed } from '@/ui/theme';
 
 import { clamp } from '../viewer/geometry';
@@ -20,6 +22,7 @@ export function PhotoInfo({
 }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const keyboard = useReanimatedKeyboardAnimation();
   const atTop = useSharedValue(true);
   const canClose = useSharedValue(false);
   const scroll = Gesture.Native();
@@ -27,7 +30,7 @@ export function PhotoInfo({
     .activeOffsetY([-10000, 12])
     .failOffsetX([-24, 24])
     .onBegin(() => {
-      canClose.value = atTop.value;
+      canClose.value = atTop.value && Math.abs(keyboard.height.value) < 1;
     })
     .onUpdate((event) => {
       if (!canClose.value || event.translationY <= 0) return;
@@ -47,17 +50,17 @@ export function PhotoInfo({
   return (
     <View style={styles.panel}>
       <GestureDetector gesture={Gesture.Simultaneous(scroll, pan)}>
-        <ScrollView
+        <KeyboardScroll
+          mode="layout"
           bounces={false}
           showsVerticalScrollIndicator={false}
-          scrollEventThrottle={16}
           onScroll={(event) => {
             atTop.value = event.nativeEvent.contentOffset.y <= 0.5;
           }}
           contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.s4 }]}
         >
           {children}
-        </ScrollView>
+        </KeyboardScroll>
       </GestureDetector>
     </View>
   );

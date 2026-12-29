@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next';
-import { StyleSheet } from 'react-native';
 
 import { Field } from '@/ui/kit/controls/field';
 
@@ -22,12 +21,6 @@ export function DescriptionField({
       placeholder={t('project.descriptionPlaceholder')}
       maxLength={2000}
       multiline
-      scrollEnabled={false}
-      style={styles.note}
     />
   );
 }
-
-const styles = StyleSheet.create({
-  note: { textAlignVertical: 'top' },
-});

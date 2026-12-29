@@ -1,36 +1,23 @@
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import {
-  type ComponentRef,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import {
-  Keyboard,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  Platform,
   RefreshControl,
-  ScrollView,
-  type ScrollViewInstance,
   type StyleProp,
   StyleSheet,
   useWindowDimensions,
   View,
   type ViewStyle,
 } from 'react-native';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import type { KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { height, radius, space, themed, type, useTheme } from '@/ui/theme';
-import { AreaRoom, areaSight, focusedField } from '../controls/field';
+import { areaSight } from '../controls/field';
 import { BoardScrollContext } from '../internal/board-scroll';
-import { FieldInBar, KEYBOARD_SCROLL } from '../internal/interaction';
 import { Text, TYPE_MOST } from '../primitives/text';
 import { HeaderTitle } from './header-title';
+import { KeyboardScroll } from './keyboard-scroll';
 
 function useMeasured(): [number, (event: LayoutChangeEvent) => void] {
   const [height, setHeight] = useState(0);
@@ -68,76 +55,27 @@ export function Board({ bar, heading, footer, body, list, refresh, children, sty
   const [lead, onLead] = useMeasured();
   const [foot, onFoot] = useMeasured();
   const [room, onRoom] = useMeasured();
-  const [fields, setFields] = useState(0);
-  const holdBar = useCallback(() => {
-    setFields((n) => n + 1);
-    return () => setFields((n) => n - 1);
-  }, []);
   const line = type.body.lineHeight * Math.min(fontScale, TYPE_MOST);
   const barTall = bar ? top : 0;
   const leadTall = heading ? lead : 0;
   const pinned = tall === 0 || barTall + leadTall + (footer ? foot : 0) + line <= tall - insets.top;
-  const held = room === 0 || fields > 0;
-  const stands = pinned && (held || barTall + line <= room);
+  const ready = room > 0;
+  const stands = pinned && (!ready || barTall + line <= room);
   const leads =
     stands &&
-    (!heading || held || barTall + leadTall + FIELD_BOX * 2 + areaSight(fontScale) <= room);
-  const lifted = (stands ? 0 : barTall) + (leads ? 0 : leadTall);
-  const sight = room - (barTall + leadTall - lifted);
-  const scroll = useRef<ScrollViewInstance>(null);
-  const column = useRef<ComponentRef<typeof View>>(null);
+    (!heading || !ready || barTall + leadTall + FIELD_BOX * 2 + areaSight(fontScale) <= room);
+  const scroll = useRef<KeyboardAwareScrollViewRef>(null);
   const offset = useRef(0);
   const follow = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     offset.current = e.nativeEvent.contentOffset.y;
   };
-  const to = (y: number) => {
-    offset.current = Math.max(0, y);
+  const scrollBy = useCallback((delta: number) => {
+    offset.current = Math.max(0, offset.current + delta);
     scroll.current?.scrollTo({ y: offset.current, animated: false });
-  };
-  const scrollBy = useCallback(
-    (delta: number) => {
-      to(offset.current + delta);
-    },
-    // `to` only reads refs, so the first closure stays valid.
-    [],
-  );
-  const boardScroll = useMemo(() => ({ scrollBy }), [scrollBy]);
-  const was = useRef({ lifted, room, sight });
-  const bring = () => {
-    const field = focusedField();
-    if (!field || !column.current) return;
-    const now = was.current;
-    field.measureLayout(
-      column.current,
-      (_x, y, _w, h) => {
-        const from = y + now.lifted - FIELD_BOX;
-        const whole = h + FIELD_BOX * 2;
-        if (from < offset.current || whole > now.sight) to(from);
-        else if (from + whole > offset.current + now.sight) to(from + whole - now.sight);
-      },
-      () => {},
-    );
-  };
-  useLayoutEffect(() => {
-    const before = was.current;
-    was.current = { lifted, room, sight };
-    if (before.lifted !== lifted && pinned) to(offset.current + lifted - before.lifted);
-    if (room < before.room) bring();
-  }, [lifted, room, pinned, sight]);
-  useEffect(() => {
-    const shown = Keyboard.addListener('keyboardDidShow', bring);
-    return () => shown.remove();
   }, []);
-  const head = bar ? (
-    <FieldInBar.Provider value={holdBar}>
-      <View onLayout={onTop}>{bar}</View>
-    </FieldInBar.Provider>
-  ) : null;
-  const under = heading ? (
-    <FieldInBar.Provider value={holdBar}>
-      <View onLayout={onLead}>{heading}</View>
-    </FieldInBar.Provider>
-  ) : null;
+  const boardScroll = useMemo(() => ({ scrollBy }), [scrollBy]);
+  const head = bar ? <View onLayout={onTop}>{bar}</View> : null;
+  const under = heading ? <View onLayout={onLead}>{heading}</View> : null;
   const scrolled =
     (!stands && head) || (!leads && under) ? (
       <>
@@ -148,17 +86,14 @@ export function Board({ bar, heading, footer, body, list, refresh, children, sty
   const tail = footer ? <View onLayout={onFoot}>{footer}</View> : null;
   return (
     <BoardScrollContext.Provider value={boardScroll}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={[styles.board, list ? null : styles.stands, { paddingTop: insets.top }, style]}
-      >
+      <View style={[styles.board, list ? null : styles.stands, { paddingTop: insets.top }, style]}>
         <View style={[styles.room, list ? null : styles.stands]} onLayout={onRoom}>
           {stands ? head : null}
           {leads ? under : null}
           {list ? (
             <View style={styles.room}>{list({ head: scrolled, foot: pinned ? null : tail })}</View>
           ) : (
-            <ScrollView
+            <KeyboardScroll
               ref={scroll}
               style={styles.room}
               contentContainerStyle={styles.grow}
@@ -174,23 +109,16 @@ export function Board({ bar, heading, footer, body, list, refresh, children, sty
               }
               onScroll={follow}
               scrollEventThrottle={16}
-              {...KEYBOARD_SCROLL}
             >
               {scrolled}
-              <View ref={column} style={[styles.grow, body]}>
-                <AreaRoom.Provider
-                  value={pinned && room > 0 ? Math.max(0, sight - FIELD_BOX * 2) : null}
-                >
-                  {children}
-                </AreaRoom.Provider>
-              </View>
+              <View style={[styles.grow, body]}>{children}</View>
               {pinned ? null : tail}
-            </ScrollView>
+            </KeyboardScroll>
           )}
         </View>
         {pinned ? tail : null}
         {list ? children : null}
-      </KeyboardAvoidingView>
+      </View>
     </BoardScrollContext.Provider>
   );
 }

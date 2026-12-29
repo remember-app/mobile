@@ -27,6 +27,7 @@ import {
   useGestureViewerEvent,
   useGestureViewerState,
 } from 'react-native-gesture-image-viewer';
+import { KeyboardController } from 'react-native-keyboard-controller';
 import Animated, {
   Easing,
   type SharedValue,
@@ -790,7 +791,13 @@ export function PhotoViewer({
           pointerEvents={info ? 'auto' : 'none'}
         >
           <Animated.View style={[styles.fill, infoContentStyle]}>
-            <PhotoInfo lift={lift} onDismiss={() => setInfo(false)}>
+            <PhotoInfo
+              lift={lift}
+              onDismiss={() => {
+                void KeyboardController.dismiss();
+                setInfo(false);
+              }}
+            >
               {renderInfo?.(index)}
             </PhotoInfo>
           </Animated.View>

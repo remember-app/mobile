@@ -1,8 +1,18 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { BookOpen, TriangleExclamationPoint } from 'lucide-react-native';
+import {
+  BookOpen,
+  ChevronRight,
+  Clock,
+  Coins,
+  Gauge,
+  Play,
+  RectangleHorizontal,
+  RectangleVertical,
+  TriangleExclamationPoint,
+} from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   loadGallery,
@@ -23,14 +33,11 @@ import {
   songPool,
 } from '@/models';
 import type { ProjectId } from '@/types/id';
-import { goBack } from '@/ui/back';
-import {
-  MontageBackdrop,
-  MontageConfigCard,
-  VideoDetailsCard,
-} from '@/ui/components/montage/movie-blocks';
+import { MontageBackdrop } from '@/ui/components/montage/movie-blocks';
+import { Facts, MusicCard, PromptCard } from '@/ui/components/montage/order/blocks';
 import { stageLabel } from '@/ui/components/montage/stages';
 import { MovieViewer } from '@/ui/components/movie/movie-viewer';
+import { duration, moneyNumber } from '@/ui/format';
 import {
   useGallery,
   useLibrarySongs,
@@ -45,6 +52,8 @@ import { ActionBar } from '@/ui/kit/controls/action-bar';
 import { Button, IconButton } from '@/ui/kit/controls/button';
 import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
 import { Empty } from '@/ui/kit/display/empty';
+import { Card } from '@/ui/kit/primitives/card';
+import { Image } from '@/ui/kit/primitives/image';
 import { Text } from '@/ui/kit/primitives/text';
 import { BackBar } from '@/ui/screens/chrome';
 import { radius, space, useTheme } from '@/ui/theme';
@@ -66,7 +75,6 @@ export default function MontageScreen() {
   const running = montageRunning(montage);
   useMontagePolling(projectId, running);
   const fetchedMovie = useRef(false);
-  const openedMovie = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [viewingMovie, setViewingMovie] = useState<string | null>(null);
@@ -89,12 +97,6 @@ export default function MontageScreen() {
     fetchedMovie.current = true;
     void loadMovies(projectId, true).catch(() => undefined);
   }, [montage?.status, projectId]);
-
-  useEffect(() => {
-    if (!movieId || openedMovie.current) return;
-    openedMovie.current = true;
-    setViewingMovie(movieId);
-  }, [movieId]);
 
   const journal = () =>
     router.navigate({
@@ -144,11 +146,28 @@ export default function MontageScreen() {
   const songs = songPool(projectSongs.items, library.items);
   const music = (settings?.musicIds ?? []).flatMap((mediaId) => {
     const song = songs.find((entry) => entry.originalId === mediaId);
-    return song ? [song] : [];
+    return song ? [{ name: song.name, author: song.author, coverUrl: song.coverUrl }] : [];
   });
   const frames = chosen.map(itemThumb).filter((source): source is string => Boolean(source));
   const failed = montage.status === 'failed';
+  const done = montage.status === 'done';
+  const watch = done && movieId ? () => setViewingMovie(movieId) : undefined;
   const wide = settings ? settings.dimensions.width >= settings.dimensions.height : false;
+  const level = settings?.level;
+  const levelLabel =
+    level === 'low'
+      ? t('montage.order.levelLow')
+      : level === 'medium'
+        ? t('montage.order.levelMedium')
+        : level === 'high'
+          ? t('montage.order.levelHigh')
+          : '—';
+  const spent = montage.charge?.actual == null ? '—' : moneyNumber(montage.charge.actual);
+  const material = () =>
+    router.navigate({
+      pathname: '/project/[id]/montage/[montageId]/material',
+      params: { id: projectId, montageId },
+    });
 
   const retry = async () => {
     if (busy) return;
@@ -168,48 +187,82 @@ export default function MontageScreen() {
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: viewingMovie === null }} />
       <Board bar={bar} body={{ paddingBottom: insets.bottom + 100 }} refresh={refresh}>
-        <View style={[styles.poster, { backgroundColor: color.raise }]}>
-          <MontageBackdrop frames={frames} group={projectId} seed={montage.id} cycling={!failed} />
-          {failed ? (
-            <TriangleExclamationPoint size={40} color={color.danger} />
-          ) : (
-            <CircularSpinner size={44} stroke={3} />
-          )}
-          <Text role="title" tone={frames.length > 0 ? 'onFill' : undefined} style={styles.stage}>
-            {failed ? t('montage.failed') : t(stageLabel(montageStage(montage)))}
-          </Text>
-          {failed && montage.error ? (
-            <Text
-              role="meta"
-              tone={frames.length > 0 ? 'onFill' : 'muted'}
-              numberOfLines={4}
-              style={styles.reason}
-            >
-              {montage.error}
-            </Text>
-          ) : null}
-        </View>
         <View style={styles.body}>
-          <MontageConfigCard
-            prompt={settings?.prompt ?? null}
-            items={chosen}
-            music={music.map((song) => ({
-              id: song.originalId,
-              name: song.name,
-              author: song.author,
-            }))}
-          />
-          <VideoDetailsCard
-            durationSeconds={settings?.targetSeconds}
-            chips={[
-              { text: wide ? t('montage.order.horizontal') : t('montage.order.vertical') },
+          <Pressable
+            accessibilityRole={watch ? 'button' : undefined}
+            accessibilityLabel={watch ? t('montage.movie.watch') : undefined}
+            disabled={!watch}
+            onPress={watch}
+            style={[styles.poster, { backgroundColor: color.raise }]}
+          >
+            {done && movie?.posterUrl ? (
+              <Image
+                source={movie.posterUrl}
+                group={projectId}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+              />
+            ) : (
+              <MontageBackdrop
+                frames={frames}
+                group={projectId}
+                seed={montage.id}
+                cycling={!failed && !done}
+              />
+            )}
+            {done ? (
+              movieId ? (
+                <Play size={36} color={color.onFill} fill={color.onFill} />
+              ) : (
+                <CircularSpinner size={44} stroke={3} />
+              )
+            ) : (
+              <>
+                {failed ? (
+                  <TriangleExclamationPoint size={40} color={color.danger} />
+                ) : (
+                  <CircularSpinner size={44} stroke={3} />
+                )}
+                <Text
+                  role="title"
+                  tone={frames.length > 0 ? 'onFill' : undefined}
+                  style={styles.stage}
+                >
+                  {failed ? t('montage.failed') : t(stageLabel(montageStage(montage)))}
+                </Text>
+                {failed && montage.error ? (
+                  <Text
+                    role="meta"
+                    tone={frames.length > 0 ? 'onFill' : 'muted'}
+                    numberOfLines={4}
+                    style={styles.reason}
+                  >
+                    {montage.error}
+                  </Text>
+                ) : null}
+              </>
+            )}
+          </Pressable>
+          <Facts
+            items={[
+              { icon: Clock, value: settings ? duration(settings.targetSeconds) : '—' },
               {
-                text: `${t('montage.order.shotsTitle')}: ${
-                  gallery.status === 'ready' ? chosen.length : ids.length
-                }`,
+                icon: wide ? RectangleHorizontal : RectangleVertical,
+                value: settings ? (wide ? '16:9' : '9:16') : '—',
               },
+              { icon: Coins, value: spent },
+              { icon: Gauge, value: levelLabel },
             ]}
           />
+          <MusicCard songs={music} />
+          <PromptCard prompt={settings?.prompt ?? null} />
+          <Card onPress={material} label={t('montage.movie.materialTitle')} style={styles.material}>
+            <Text role="row" style={styles.materialText}>
+              {t('montage.movie.material', { count: ids.length })}
+            </Text>
+            <ChevronRight size={18} color={color.muted} />
+          </Card>
           {error ? (
             <Text role="body" tone="danger">
               {error}
@@ -225,6 +278,13 @@ export default function MontageScreen() {
             disabled={busy}
             onPress={() => void retry()}
           />
+        ) : done ? (
+          <Button
+            label={t('montage.movie.watch')}
+            variant="primary"
+            disabled={!watch}
+            onPress={() => watch?.()}
+          />
         ) : (
           <Button
             label={t('montage.journal.open')}
@@ -235,7 +295,11 @@ export default function MontageScreen() {
         )}
       </ActionBar>
       {viewingMovie ? (
-        <MovieViewer projectId={projectId} movieId={viewingMovie} onClose={() => goBack(router)} />
+        <MovieViewer
+          projectId={projectId}
+          movieId={viewingMovie}
+          onClose={() => setViewingMovie(null)}
+        />
       ) : null}
     </View>
   );
@@ -247,8 +311,6 @@ const styles = StyleSheet.create({
   },
   poster: {
     aspectRatio: 16 / 9,
-    marginHorizontal: space.s5,
-    marginTop: space.s2,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.s3,
@@ -264,7 +326,16 @@ const styles = StyleSheet.create({
   },
   body: {
     paddingHorizontal: space.s5,
-    paddingTop: space.s5,
+    paddingTop: space.s4,
     gap: space.s4,
+  },
+  material: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.s3,
+    padding: space.s3,
+  },
+  materialText: {
+    flex: 1,
   },
 });

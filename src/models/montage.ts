@@ -17,6 +17,7 @@ export type MontageSettings = {
   preferences: string[];
   dimensions: { width: number; height: number };
   musicIds: MediaId[];
+  level?: MontageLevel | null;
 };
 
 export type MontagePreferenceSelection = {
@@ -57,7 +58,8 @@ export type MontageJournal = {
 };
 
 export type MontageCharge = {
-  quote: number;
+  estimate: number;
+  maximum: number;
   actual: number | null;
   status: 'quoted' | 'charged' | 'cancelled';
 };

@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { KeyboardController } from 'react-native-keyboard-controller';
 import PagerView from 'react-native-pager-view';
 import { useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,7 +30,6 @@ import {
   isDuplicatesLabel,
   itemDate,
   itemThumb,
-  type MontageLevel,
   type MontagePreferenceCatalog,
   type MontageTemplate,
   songPool,
@@ -108,9 +108,10 @@ export default function NewMontageScreen() {
   const [templateMax, setTemplateMax] = useState(600);
   const [preview, setPreview] = useState<{
     problems: string[];
-    quote: number;
+    estimate: number;
+    maximum: number;
     maxSeconds: number;
-    levelMaxShots: Record<MontageLevel, number>;
+    maxFiles: number;
     generationQuote: number;
   } | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -128,7 +129,6 @@ export default function NewMontageScreen() {
   const chrome = useSharedValue(0);
   const filterAnim = useSharedValue(0);
   const savedDescription = useRef('');
-  const levelTouched = useRef(false);
   const pager = useRef<PagerView>(null);
 
   const change = (patch: Partial<Draft> | ((was: Draft) => Partial<Draft>)) =>
@@ -242,16 +242,6 @@ export default function NewMontageScreen() {
     prompt,
   ]);
 
-  useEffect(() => {
-    const limits = preview?.levelMaxShots;
-    if (!limits) return;
-    const count = draft.includeItemIds.length;
-    const fits = (value: MontageLevel) => count <= limits[value];
-    if (levelTouched.current && fits(draft.level)) return;
-    const next = (['low', 'medium', 'high'] as const).find(fits) ?? 'high';
-    if (next !== draft.level) setDraft((was) => ({ ...was, level: next }));
-  }, [draft.includeItemIds.length, draft.level, preview?.levelMaxShots]);
-
   const songs = useMemo(
     () => songPool(projectSongs.items, library.items),
     [library.items, projectSongs.items],
@@ -306,21 +296,22 @@ export default function NewMontageScreen() {
 
   const projectFree = project ? project.consumables.money.available : 0;
   const userFree = account ? account.consumables.money.available : 0;
-  const quote = preview?.quote ?? 0;
-  const maxShots = preview?.levelMaxShots[draft.level] ?? 0;
-  const tooManyShots = maxShots > 0 && draft.includeItemIds.length > maxShots;
-  const levelProblem = tooManyShots
-    ? t('montage.order.levelTooMany', {
+  const estimate = preview?.estimate ?? 0;
+  const maximum = preview?.maximum ?? 0;
+  const maxFiles = preview?.maxFiles ?? 0;
+  const tooManyFiles = maxFiles > 0 && draft.includeItemIds.length > maxFiles;
+  const filesProblem = tooManyFiles
+    ? t('montage.order.tooManyFiles', {
         count: draft.includeItemIds.length,
-        max: maxShots,
+        max: maxFiles,
       })
     : null;
-  const payFrom: 'project' | 'user' = payer ?? (projectFree >= quote ? 'project' : 'user');
-  const funded = (payFrom === 'project' ? projectFree : userFree) >= quote;
+  const payFrom: 'project' | 'user' = payer ?? (projectFree >= maximum ? 'project' : 'user');
+  const funded = (payFrom === 'project' ? projectFree : userFree) >= maximum;
   const blocked =
     preview === null ||
     preview.problems.length > 0 ||
-    tooManyShots ||
+    tooManyFiles ||
     !funded ||
     busy ||
     photos.length === 0;
@@ -373,6 +364,7 @@ export default function NewMontageScreen() {
 
   const go = (next: number) => {
     saveDescription();
+    void KeyboardController.dismiss();
     setScrolling(false);
     setFiltering(false);
     const target = Math.max(0, Math.min(STEPS - 1, next));
@@ -381,6 +373,11 @@ export default function NewMontageScreen() {
   };
 
   const pickTemplate = (template: MontageTemplate) => {
+    if (draft.templateId === template.id) {
+      setDraft({ ...Start });
+      setTemplateMax(600);
+      return;
+    }
     const sizes = gallery.items.map((item) => item.media.meta.dimensions);
     const max = Math.max(10, Math.min(600, Math.floor(template.maxSeconds)));
     setTemplateMax(max);
@@ -490,11 +487,29 @@ export default function NewMontageScreen() {
 
   const emptyShots = index === 2 && draft.includeItemIds.length === 0;
   const selectAllShots = () => {
-    void refreshGalleryAll(projectId, true).then((items) => {
-      // Выбираем всё, что проходит текущие фильтры, а не скрытое ими.
-      const visible = filterItems(items, filters, duplicatesLabelId);
-      change({ includeItemIds: visible.map((item) => item.id) });
-    });
+    // Отмечаем уже показанные кадры сразу, не дожидаясь сети; остальные из полного
+    // списка догружаем следом, если пользователь не начал менять выбор.
+    const visibleIds = shots.map((item) => item.id);
+    if (visibleIds.length === 0) return;
+    change({ includeItemIds: visibleIds });
+    const shown = new Set(visibleIds);
+    void refreshGalleryAll(projectId, true)
+      .then((items) => {
+        const missing = filterItems(items, filters, duplicatesLabelId)
+          .map((item) => item.id)
+          .filter((itemId) => !shown.has(itemId));
+        if (missing.length === 0) return;
+        change((was) => {
+          if (!visibleIds.every((itemId) => was.includeItemIds.includes(itemId))) return {};
+          return {
+            includeItemIds: [
+              ...was.includeItemIds,
+              ...missing.filter((itemId) => !was.includeItemIds.includes(itemId)),
+            ],
+          };
+        });
+      })
+      .catch(() => undefined);
   };
   const next = () => {
     if (index === STEPS - 1) {
@@ -519,7 +534,9 @@ export default function NewMontageScreen() {
             style={styles.pager}
             initialPage={0}
             offscreenPageLimit={STEPS - 1}
+            keyboardDismissMode="on-drag"
             onPageSelected={(event) => {
+              void KeyboardController.dismiss();
               setIndex(event.nativeEvent.position);
               setScrolling(false);
               setFiltering(false);
@@ -610,14 +627,13 @@ export default function NewMontageScreen() {
                     coverUrl: song.coverUrl,
                   }))}
                   prompt={prompt}
-                  quote={quote}
+                  estimate={estimate}
+                  maximum={maximum}
                   level={draft.level}
                   onLevel={(level) => {
                     if (level === draft.level) return;
-                    levelTouched.current = true;
                     change({ level });
                   }}
-                  levelMaxShots={preview?.levelMaxShots ?? null}
                   payer={payFrom}
                   onPayer={setPayer}
                   projectFree={projectFree}
@@ -625,8 +641,8 @@ export default function NewMontageScreen() {
                   loading={preview === null && !previewFailed}
                   failed={preview === null && previewFailed}
                   problems={
-                    levelProblem
-                      ? [...(preview?.problems ?? []), levelProblem]
+                    filesProblem
+                      ? [...(preview?.problems ?? []), filesProblem]
                       : (preview?.problems ?? [])
                   }
                   funded={funded}
@@ -654,11 +670,13 @@ export default function NewMontageScreen() {
         back={() => (index === 0 ? goBack(router) : go(index - 1))}
         next={next}
         label={
-          index === STEPS - 1
-            ? t('montage.order.start')
-            : emptyShots
-              ? t('montage.order.selectAll')
-              : t('montage.order.next')
+          index === 0 && draft.templateId === null
+            ? t('montage.order.skip')
+            : index === STEPS - 1
+              ? t('montage.order.start')
+              : emptyShots
+                ? t('montage.order.selectAll')
+                : t('montage.order.next')
         }
         disabled={!canNext}
         chrome={chrome}

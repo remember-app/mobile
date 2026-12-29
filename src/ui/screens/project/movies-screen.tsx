@@ -1,6 +1,6 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Sparkles } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,6 @@ import { movieOfMontage } from '@/models';
 import type { ProjectId } from '@/types/id';
 import { LoadError } from '@/ui/components/feedback/load-error';
 import { MontageCard, openMontage } from '@/ui/components/montage/montage-card';
-import { MovieViewer } from '@/ui/components/movie/movie-viewer';
 import { useMontages, useMovies, useProjectCard } from '@/ui/hooks';
 import { ScreenLogoButton } from '@/ui/kit/chrome/backdrop';
 import { Board, pageBody } from '@/ui/kit/chrome/bars';
@@ -30,7 +29,6 @@ export default function MoviesScreen() {
   const movies = useMovies(projectId);
   const admin = project?.myRole === 'admin';
   const hasFilm = movies.items.length > 0 || montages.items.length > 0;
-  const [viewing, setViewing] = useState<string | null>(null);
 
   useEffect(() => {
     void loadProjects();
@@ -44,7 +42,6 @@ export default function MoviesScreen() {
 
   return (
     <View style={styles.root}>
-      <Stack.Screen options={{ gestureEnabled: viewing === null }} />
       <Board
         refresh={() =>
           Promise.allSettled([
@@ -94,13 +91,7 @@ export default function MoviesScreen() {
                 montage={montage}
                 movie={movie}
                 wide
-                onPress={() => {
-                  if (montage.status === 'done' && movie) {
-                    setViewing(movie.id);
-                    return;
-                  }
-                  openMontage(router, projectId, montage);
-                }}
+                onPress={() => openMontage(router, projectId, montage)}
               />
             );
           })
@@ -113,9 +104,6 @@ export default function MoviesScreen() {
         <ActionBar>
           <Button label={t('montage.create')} variant="primary" onPress={create} />
         </ActionBar>
-      ) : null}
-      {viewing ? (
-        <MovieViewer projectId={projectId} movieId={viewing} onClose={() => setViewing(null)} />
       ) : null}
     </View>
   );

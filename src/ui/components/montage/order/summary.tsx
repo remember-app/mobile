@@ -36,10 +36,10 @@ export function OrderSummary({
   requiredCount,
   songs,
   prompt,
-  quote,
+  estimate,
+  maximum,
   level,
   onLevel,
-  levelMaxShots,
   payer,
   onPayer,
   projectFree,
@@ -58,10 +58,10 @@ export function OrderSummary({
   requiredCount: number;
   songs: readonly SummarySong[];
   prompt: string | null;
-  quote: number;
+  estimate: number;
+  maximum: number;
   level: MontageLevel;
   onLevel: (value: MontageLevel) => void;
-  levelMaxShots: Record<MontageLevel, number> | null;
   payer: 'project' | 'user';
   onPayer: (value: 'project' | 'user') => void;
   projectFree: number;
@@ -84,7 +84,6 @@ export function OrderSummary({
   ).map(([value, key]) => ({
     value,
     label: t(key),
-    disabled: levelMaxShots !== null && levelMaxShots[value] < shotsCount,
   }));
 
   return (
@@ -158,7 +157,16 @@ export function OrderSummary({
           <Text role="row" style={styles.costWords}>
             {t('montage.order.tokens')}
           </Text>
-          {loading ? <CircularSpinner size={24} /> : <Text role="title">{money(quote)}</Text>}
+          {loading ? (
+            <CircularSpinner size={24} />
+          ) : (
+            <View style={styles.costAmounts}>
+              <Text role="hint" tone="muted">
+                {`max: ${money(maximum)}`}
+              </Text>
+              <Text role="title">{money(estimate)}</Text>
+            </View>
+          )}
         </View>
         <Segment<MontageLevel>
           label={t('montage.order.level')}
@@ -190,7 +198,7 @@ export function OrderSummary({
             {problem}
           </Text>
         ))}
-        {!funded && quote > 0 ? (
+        {!funded && maximum > 0 ? (
           <Text role="meta" tone="danger">
             {t('montage.order.tokensShort', { left: money(free) })}
           </Text>
@@ -261,6 +269,10 @@ const useStyles = themed(({ color }) =>
     },
     costWords: {
       flex: 1,
+    },
+    costAmounts: {
+      alignItems: 'flex-end',
+      gap: space.s1,
     },
   }),
 );

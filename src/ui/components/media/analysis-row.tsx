@@ -1,4 +1,4 @@
-import { useTranslation } from 'react-i18next';
+import { Gem, Star } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { Analysis } from '@/models';
@@ -22,7 +22,8 @@ export function AnalysisRow({
   error?: string | null;
   onPress?: () => void;
 }) {
-  const { t } = useTranslation();
+  const importance = analysis?.scoreImportance;
+  const quality = analysis?.scoreQuality;
   const face = (
     <>
       <View style={styles.file}>
@@ -37,15 +38,25 @@ export function AnalysisRow({
         ) : (
           <View style={[styles.thumb, styles.emptyThumb]} />
         )}
-        {analysis?.scoreImportance !== undefined ? (
-          <Text role="noteSm" style={{ color: scoreColor(analysis.scoreImportance) }}>
-            {t('photo.importanceShort')} {analysis.scoreImportance.toFixed(1)}
-          </Text>
-        ) : null}
-        {analysis?.scoreQuality !== undefined ? (
-          <Text role="noteSm" style={{ color: scoreColor(analysis.scoreQuality) }}>
-            {t('photo.qualityShort')} {analysis.scoreQuality.toFixed(1)}
-          </Text>
+        {importance !== undefined || quality !== undefined ? (
+          <View style={styles.scores}>
+            {importance !== undefined ? (
+              <View style={styles.score}>
+                <Star size={11} color={scoreColor(importance)} />
+                <Text role="noteSm" style={{ color: scoreColor(importance) }}>
+                  {importance.toFixed(1)}
+                </Text>
+              </View>
+            ) : null}
+            {quality !== undefined ? (
+              <View style={styles.score}>
+                <Gem size={11} color={scoreColor(quality)} />
+                <Text role="noteSm" style={{ color: scoreColor(quality) }}>
+                  {quality.toFixed(1)}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         ) : null}
       </View>
       <View style={styles.words}>
@@ -76,7 +87,7 @@ export function AnalysisRow({
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: space.s3,
     paddingVertical: space.s2,
   },
@@ -89,6 +100,18 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(128,128,128,0.18)',
   },
   file: {
+    alignItems: 'center',
+    gap: space.s1,
+    marginTop: 2,
+  },
+  scores: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.s2,
+  },
+  score: {
+    flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
   },

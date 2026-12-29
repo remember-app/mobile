@@ -241,15 +241,16 @@ export function refreshGalleryAll(projectId: ProjectId, force = false): Promise<
   const running = allLoads.get(projectId);
   if (running) return running;
   if (galleryState(projectId).status !== 'ready') hydrateGallery(projectId);
-  if (!force && fresh(projectId)) return Promise.resolve(galleryState(projectId).items);
-  if (!force && galleryState(projectId).items.length > 0) {
-    const request = fetchGalleryAll(projectId)
-      .catch(() => galleryState(projectId).items)
-      .finally(() => allLoads.delete(projectId));
-    allLoads.set(projectId, request);
-    return Promise.resolve(galleryState(projectId).items);
+  const current = galleryState(projectId);
+  // Неполная страница не считается полной галереей, даже если кеш свежий.
+  if (!force && current.nextCursor === null && fresh(projectId)) {
+    return Promise.resolve(current.items);
   }
-  const request = fetchGalleryAll(projectId).finally(() => allLoads.delete(projectId));
+  const request = (
+    force
+      ? fetchGalleryAll(projectId)
+      : fetchGalleryAll(projectId).catch(() => galleryState(projectId).items)
+  ).finally(() => allLoads.delete(projectId));
   allLoads.set(projectId, request);
   return request;
 }

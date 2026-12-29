@@ -99,9 +99,7 @@ export function MetaPage({
           onChangeText={(prompt) => onChange({ prompt })}
           placeholder={t('montage.order.promptPlaceholder')}
           multiline
-          scrollEnabled={false}
           maxLength={4000}
-          style={styles.note}
         />
         <Card
           onPress={() => setAdvanced(true)}
@@ -128,9 +126,6 @@ export function MetaPage({
 
 const useStyles = themed(() =>
   StyleSheet.create({
-    note: {
-      textAlignVertical: 'top',
-    },
     advanced: {
       minHeight: 56,
       flexDirection: 'row',

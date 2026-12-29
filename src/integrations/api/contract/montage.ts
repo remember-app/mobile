@@ -61,9 +61,10 @@ export type MontageTemplateSettingsResponse = Omit<
 
 export type MontagePreviewResponse = {
   problems: string[];
-  quote: number;
+  estimate: number;
+  maximum: number;
   maxSeconds: number;
-  levelMaxShots: Record<MontageLevel, number>;
+  maxFiles: number;
   generationQuote: number;
 };
 
@@ -91,7 +92,8 @@ export type MontageJournalResponse = {
 };
 
 export type MontageChargeResponse = {
-  quote: number;
+  estimate: number;
+  maximum: number;
   actual: number | null;
   status: 'quoted' | 'charged' | 'cancelled';
 };

@@ -575,15 +575,6 @@ export default function PickScreen() {
               onCloseStart={() => setClosingPreview(true)}
               onIndex={onIndex}
               measureRef={measureTile}
-              refresh={async () => {
-                if (datesOnly) {
-                  await loadRange();
-                  return;
-                }
-                const page = await loadDeviceAssets(undefined, PAGE, collection);
-                setAssets(page.assets);
-                setCursor(page.next);
-              }}
               onSelect={(index, selected) => {
                 const asset = visible[index];
                 if (!asset) return;

@@ -66,7 +66,6 @@ type Props = {
   onDelete?: (photo: ViewerPhoto) => void;
   loading?: ReactNode;
   empty?: ReactNode;
-  refresh?: () => unknown;
   header?: ReactNode | ((progress: SharedValue<number>) => ReactNode);
   footer?: ReactNode;
   hud?: GalleryHudConfig;
@@ -93,7 +92,6 @@ export function GalleryScreen({
   onDelete,
   loading,
   empty,
-  refresh,
   header,
   footer,
   hud,
@@ -163,7 +161,6 @@ export function GalleryScreen({
           onRequire={onRequire}
           padding={padding}
           blankIndex={viewer?.index ?? null}
-          refresh={refresh}
           measureRef={measureRef}
           onLoadOlder={onLoadMore}
           olderAt={olderAt}

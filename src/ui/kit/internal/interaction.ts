@@ -1,11 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { createContext, useMemo, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, type ViewStyle } from 'react-native';
 import { themed } from '@/ui/theme';
 
@@ -70,12 +63,4 @@ export function useFocusRing(onAccent = false): ViewStyle {
   return onAccent ? rings.onAccent : rings.base;
 }
 export const PRESS: ViewStyle = { transform: [{ scale: 0.98 }] };
-export const KEYBOARD_SCROLL = {
-  keyboardShouldPersistTaps: 'handled',
-  keyboardDismissMode: 'on-drag',
-} as const;
-export const FieldInBar = createContext<(() => () => void) | null>(null);
-export function useFieldInBar(): void {
-  const hold = useContext(FieldInBar);
-  useEffect(() => hold?.(), [hold]);
-}
+export const SheetInput = createContext(false);

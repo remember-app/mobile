@@ -102,16 +102,21 @@ export function MusicCard({
 export function PromptCard({ prompt, onOpen }: { prompt: string | null; onOpen?: () => void }) {
   const { t } = useTranslation();
   const styles = useStyles();
-  if (!prompt) return null;
   return (
     <Card
       style={styles.row}
       onPress={onOpen}
       label={onOpen ? t('montage.movie.prompt') : undefined}
     >
-      <Text role="body" style={styles.quote} numberOfLines={3}>
-        {prompt}
-      </Text>
+      {prompt ? (
+        <Text role="body" style={styles.quote} numberOfLines={1}>
+          {prompt}
+        </Text>
+      ) : (
+        <Text role="body" tone="muted" style={styles.quote} numberOfLines={1}>
+          {t('montage.order.noPrompt')}
+        </Text>
+      )}
     </Card>
   );
 }

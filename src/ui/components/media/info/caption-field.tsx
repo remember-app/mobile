@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
+import { noteHeight, type TextInputRef } from '@/ui/kit/controls/field';
 import { font, radius, space, themed, useTheme } from '@/ui/theme';
 
 type Props = {
@@ -16,24 +17,39 @@ export function CaptionField({ value, onChangeText, onEndEditing }: Props) {
   const { t } = useTranslation();
   const { color } = useTheme();
   const styles = useStyles();
+  const { fontScale } = useWindowDimensions();
   const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const input = useRef<TextInputRef>(null);
 
   if (open) {
     return (
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        onEndEditing={onEndEditing}
-        placeholder={t('photo.caption')}
-        placeholderTextColor={color.faint}
-        selectionColor={color.accent}
-        returnKeyType="done"
-        maxLength={200}
-        multiline
-        scrollEnabled={false}
-        autoFocus
-        style={styles.input}
-      />
+      <View>
+        <TextInput
+          ref={input}
+          value={value}
+          onChangeText={onChangeText}
+          onEndEditing={onEndEditing}
+          placeholder={t('photo.caption')}
+          placeholderTextColor={color.faint}
+          selectionColor={color.accent}
+          returnKeyType="done"
+          maxLength={200}
+          multiline
+          autoFocus
+          pointerEvents={focused ? 'auto' : 'none'}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          style={[styles.input, { maxHeight: noteHeight(fontScale) }]}
+        />
+        {!focused ? (
+          <Pressable
+            accessible={false}
+            onPress={() => input.current?.focus()}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+      </View>
     );
   }
 

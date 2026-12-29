@@ -69,10 +69,17 @@ export function AnalysisBlock({ projectId, item }: { projectId: ProjectId; item:
         Alert.alert(t('photo.analysis'), t('photo.analysisAlready'));
         return;
       }
-      Alert.alert(t('photo.analyzeTitle'), t('photo.analyzeCost', { amount: money(quote.quote) }), [
-        { text: t('action.cancel'), style: 'cancel' },
-        { text: t('montage.analyze'), onPress: () => void run(token) },
-      ]);
+      Alert.alert(
+        t('photo.analyzeTitle'),
+        t('photo.analyzeCost', {
+          estimate: money(quote.estimate),
+          maximum: money(quote.maximum),
+        }),
+        [
+          { text: t('action.cancel'), style: 'cancel' },
+          { text: t('montage.analyze'), onPress: () => void run(token) },
+        ],
+      );
     } catch {
       Alert.alert(t('montage.analysisFailed'));
     } finally {

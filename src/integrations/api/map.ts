@@ -310,7 +310,8 @@ export function toMontage(wire: MontageWire): Montage {
     journal: wire.journal,
     charge: wire.charge
       ? {
-          quote: count(wire.charge.quote),
+          estimate: count(wire.charge.estimate),
+          maximum: count(wire.charge.maximum),
           actual: wire.charge.actual === null ? null : count(wire.charge.actual),
           status: wire.charge.status,
         }
