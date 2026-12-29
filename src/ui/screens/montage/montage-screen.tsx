@@ -35,9 +35,9 @@ import {
 import type { ProjectId } from '@/types/id';
 import { MontageBackdrop } from '@/ui/components/montage/movie-blocks';
 import { Facts, MusicCard, PromptCard } from '@/ui/components/montage/order/blocks';
-import { stageLabel } from '@/ui/components/montage/stages';
+import { montageTiming, stageLabel } from '@/ui/components/montage/stages';
 import { MovieViewer } from '@/ui/components/movie/movie-viewer';
-import { duration, moneyNumber } from '@/ui/format';
+import { duration, moneyNumber, time } from '@/ui/format';
 import {
   useGallery,
   useLibrarySongs,
@@ -74,10 +74,18 @@ export default function MontageScreen() {
   const montage = montages.items.find((entry) => entry.id === montageId);
   const running = montageRunning(montage);
   useMontagePolling(projectId, running);
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
   const fetchedMovie = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [viewingMovie, setViewingMovie] = useState<string | null>(null);
+  const [bounds, setBounds] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     void loadProjects();
@@ -152,6 +160,7 @@ export default function MontageScreen() {
   const failed = montage.status === 'failed';
   const done = montage.status === 'done';
   const watch = done && movieId ? () => setViewingMovie(movieId) : undefined;
+  const timing = montageTiming(montage, now);
   const wide = settings ? settings.dimensions.width >= settings.dimensions.height : false;
   const level = settings?.level;
   const levelLabel =
@@ -188,13 +197,7 @@ export default function MontageScreen() {
       <Stack.Screen options={{ gestureEnabled: viewingMovie === null }} />
       <Board bar={bar} body={{ paddingBottom: insets.bottom + 100 }} refresh={refresh}>
         <View style={styles.body}>
-          <Pressable
-            accessibilityRole={watch ? 'button' : undefined}
-            accessibilityLabel={watch ? t('montage.movie.watch') : undefined}
-            disabled={!watch}
-            onPress={watch}
-            style={[styles.poster, { backgroundColor: color.raise }]}
-          >
+          <View style={[styles.poster, { backgroundColor: color.raise }]}>
             {done && movie?.posterUrl ? (
               <Image
                 source={movie.posterUrl}
@@ -211,39 +214,61 @@ export default function MontageScreen() {
                 cycling={!failed && !done}
               />
             )}
-            {done ? (
-              movieId ? (
-                <Play size={36} color={color.onFill} fill={color.onFill} />
-              ) : (
-                <CircularSpinner size={44} stroke={3} />
-              )
-            ) : (
-              <>
-                {failed ? (
-                  <TriangleExclamationPoint size={40} color={color.danger} />
+            <Pressable
+              accessibilityRole={watch ? 'button' : undefined}
+              accessibilityLabel={watch ? t('montage.movie.watch') : undefined}
+              disabled={!watch}
+              onPress={watch}
+              style={styles.watchHit}
+            >
+              {done ? (
+                movieId ? (
+                  <Play size={36} color={color.onFill} fill={color.onFill} />
                 ) : (
                   <CircularSpinner size={44} stroke={3} />
-                )}
-                <Text
-                  role="title"
-                  tone={frames.length > 0 ? 'onFill' : undefined}
-                  style={styles.stage}
-                >
-                  {failed ? t('montage.failed') : t(stageLabel(montageStage(montage)))}
-                </Text>
-                {failed && montage.error ? (
+                )
+              ) : (
+                <>
+                  {failed ? (
+                    <TriangleExclamationPoint size={40} color={color.danger} />
+                  ) : (
+                    <CircularSpinner size={44} stroke={3} />
+                  )}
                   <Text
-                    role="meta"
-                    tone={frames.length > 0 ? 'onFill' : 'muted'}
-                    numberOfLines={4}
-                    style={styles.reason}
+                    role="title"
+                    tone={frames.length > 0 ? 'onFill' : undefined}
+                    style={styles.stage}
                   >
-                    {montage.error}
+                    {failed ? t('montage.failed') : t(stageLabel(montageStage(montage)))}
                   </Text>
-                ) : null}
-              </>
-            )}
-          </Pressable>
+                  {failed && montage.error ? (
+                    <Text
+                      role="meta"
+                      tone={frames.length > 0 ? 'onFill' : 'muted'}
+                      numberOfLines={4}
+                      style={styles.reason}
+                    >
+                      {montage.error}
+                    </Text>
+                  ) : null}
+                </>
+              )}
+            </Pressable>
+            {timing.seconds !== null ? (
+              <Pressable
+                accessibilityRole={timing.toggleable ? 'button' : undefined}
+                disabled={!timing.toggleable}
+                onPress={() => setBounds((was) => !was)}
+                style={styles.timing}
+              >
+                <Text role="hint" tone="onFill">
+                  {bounds && timing.finishedAt
+                    ? `${time(timing.startedAt)} - ${time(timing.finishedAt)}`
+                    : duration(timing.seconds)}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
           <Facts
             items={[
               { icon: Clock, value: settings ? duration(settings.targetSeconds) : '—' },
@@ -320,6 +345,27 @@ const styles = StyleSheet.create({
   },
   stage: {
     textAlign: 'center',
+  },
+  watchHit: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.s3,
+    paddingHorizontal: space.s5,
+  },
+  timing: {
+    position: 'absolute',
+    top: space.s3,
+    left: space.s3,
+    zIndex: 2,
+    paddingHorizontal: space.s2,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(0,0,0,0.45)',
   },
   reason: {
     textAlign: 'center',

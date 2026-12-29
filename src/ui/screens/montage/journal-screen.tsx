@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, Clock, TriangleExclamationPoint } from 'lucide-react-native';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import { loadGallery, loadMontages, loadProjects } from '@/functionality';
@@ -12,7 +12,8 @@ import {
   montageStage,
 } from '@/models';
 import type { ProjectId } from '@/types/id';
-import { journalStageLabel } from '@/ui/components/montage/stages';
+import { journalStageLabel, stageSeconds } from '@/ui/components/montage/stages';
+import { duration } from '@/ui/format';
 import { useGallery, useMontagePolling, useMontages, useProjectCard } from '@/ui/hooks';
 import { Board } from '@/ui/kit/chrome/bars';
 import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
@@ -36,6 +37,13 @@ export default function JournalScreen() {
   const montage = montages.items.find((entry) => entry.id === montageId);
   const running = montageRunning(montage);
   useMontagePolling(projectId, running);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
 
   useEffect(() => {
     void loadProjects();
@@ -106,9 +114,14 @@ export default function JournalScreen() {
             flat={!clickable}
             style={[styles.card, { backgroundColor: clickable ? color.surface : color.raise }]}
           >
-            <Text role="row" accessibilityRole="header" style={styles.title} numberOfLines={2}>
-              {t(journalStageLabel(stage))}
-            </Text>
+            {(() => {
+              const seconds = stageSeconds(montage.journal.timing?.[stage], now);
+              return seconds === null ? null : (
+                <Text role="hint" tone="muted" style={styles.timing}>
+                  {duration(seconds)}
+                </Text>
+              );
+            })()}
             <View style={styles.middle}>
               {state === 'done' ? (
                 <Check size={44} color={color.accent} strokeWidth={2.4} />
@@ -119,6 +132,9 @@ export default function JournalScreen() {
               ) : (
                 <Clock size={44} color={color.faint} strokeWidth={2.2} />
               )}
+              <Text role="row" accessibilityRole="header" style={styles.title} numberOfLines={2}>
+                {t(journalStageLabel(stage))}
+              </Text>
             </View>
           </Card>
         );
@@ -140,6 +156,11 @@ const styles = StyleSheet.create({
     padding: space.s4,
     alignItems: 'stretch',
   },
+  timing: {
+    position: 'absolute',
+    top: space.s3,
+    left: space.s3,
+  },
   title: {
     textAlign: 'center',
   },
@@ -147,5 +168,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: space.s2,
   },
 });

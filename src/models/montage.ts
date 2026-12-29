@@ -52,9 +52,15 @@ export type MontageJournalMusic = {
   usedSongIds: MediaId[];
 };
 
+export type MontageStageTiming = {
+  startedAt: string;
+  finishedAt?: string | null;
+};
+
 export type MontageJournal = {
   directing: MontageJournalDirecting | null;
   music?: MontageJournalMusic | null;
+  timing?: Partial<Record<MontageStage, MontageStageTiming>>;
 };
 
 export type MontageCharge = {

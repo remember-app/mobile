@@ -86,9 +86,15 @@ export type MontageJournalMusicResponse = {
   usedSongIds: string[];
 };
 
+export type MontageStageTimingResponse = {
+  startedAt: string;
+  finishedAt?: string | null;
+};
+
 export type MontageJournalResponse = {
   directing: MontageJournalDirectingResponse | null;
   music?: MontageJournalMusicResponse | null;
+  timing?: Partial<Record<MontageStage, MontageStageTimingResponse>>;
 };
 
 export type MontageChargeResponse = {
