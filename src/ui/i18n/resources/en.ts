@@ -154,7 +154,19 @@ export const en = {
     title: 'About',
     whatTitle: 'What it is',
     whatText:
-      'Remember is an app where friends put photos and videos from the same event into one shared folder, called a memory, and an AI model edits them into a video. It is currently a test version for a small group of friends.',
+      'Remember brings photos and videos from one event into one place. You create a memory and invite the people who were there — everyone adds their shots straight from their phone. Once the material is in, an AI model edits it into a video: it belongs to the memory, and any member can download it.\n\nThis is still a test version: access is by invitation, and data may be deleted with updates.',
+    montageTitle: 'How the video is made',
+    montageText1:
+      'The model looks at every frame on its own: what is in it, who and where, how good it is. For video it also listens to the sound. You can open and read the description of any frame.',
+    montageText2:
+      'Then it builds the film: what follows what, how long each shot stays on screen, how it lands on the music. If you left a wish for the edit, it reads that too.',
+    montageText3:
+      'Music comes from your song library, or the model writes a new one for the memory — no vocals, from 45 seconds to 3 minutes.',
+    montageText4:
+      'What it decided and why at each step is in the build journal. The cost of analysis and editing is shown before you start, and the final charge never exceeds the stated maximum.',
+    privacyTitle: 'Your footage',
+    privacyText:
+      'Frames are stored in private storage and visible only to the members of the memory you put them in. For the edit, selected frames are sent to an outside AI service; email and notifications go through external services as well. No ads, and your data is not sold. You can delete your account and everything in it from your profile.',
     developerTitle: 'Developer',
     developerText: 'Made by Nox Labs. Questions, feedback and requests are welcome at:',
     copyright: '© 2026 Nox Labs',

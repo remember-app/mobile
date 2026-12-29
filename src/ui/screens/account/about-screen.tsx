@@ -26,6 +26,27 @@ export default function AboutScreen() {
         </Text>
       </Card>
       <Card style={styles.card}>
+        <Text role="title">{t('about.montageTitle')}</Text>
+        <Text role="body" tone="muted">
+          {t('about.montageText1')}
+        </Text>
+        <Text role="body" tone="muted">
+          {t('about.montageText2')}
+        </Text>
+        <Text role="body" tone="muted">
+          {t('about.montageText3')}
+        </Text>
+        <Text role="body" tone="muted">
+          {t('about.montageText4')}
+        </Text>
+      </Card>
+      <Card style={styles.card}>
+        <Text role="title">{t('about.privacyTitle')}</Text>
+        <Text role="body" tone="muted">
+          {t('about.privacyText')}
+        </Text>
+      </Card>
+      <Card style={styles.card}>
         <Text role="title">{t('about.developerTitle')}</Text>
         <Text role="body" tone="muted">
           {t('about.developerText')}
