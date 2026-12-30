@@ -120,6 +120,14 @@ export function itemById(projectId: ProjectId, itemId: ProjectItemId): Item | un
   return galleryState(projectId).items.find((item) => item.id === itemId);
 }
 
+/** Убирает кадр из списка без запроса к серверу: например, дубль уже удалён сервером. */
+export function forgetItem(projectId: ProjectId, itemId: ProjectItemId): void {
+  const current = galleryState(projectId);
+  if (!current.items.some((item) => item.id === itemId)) return;
+  emit(projectId, { ...current, items: current.items.filter((item) => item.id !== itemId) });
+  persist(projectId);
+}
+
 export function setItemLabels(
   projectId: ProjectId,
   itemIds: ProjectItemId[],

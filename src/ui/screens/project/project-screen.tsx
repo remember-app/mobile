@@ -5,11 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  acceptDuplicate,
+  answerDuplicates,
   attachItems,
   clearContributionPrompt,
   createLabel,
-  dismissDuplicate,
   loadGallery,
   loadItem,
   loadLabels,
@@ -28,13 +27,12 @@ import {
   refreshItems,
   removeItem,
   removeItems,
-  removeProjectUploads,
   removeUpload,
+  removeUploads,
   retryDerive,
   retryStorageBlocked,
   retryUpload,
   saveItemsToPhone,
-  sendSuspected,
   setContribution,
   shareItems,
   uploadSessionOf,
@@ -297,6 +295,7 @@ export default function ProjectScreen() {
         : {
             localId: upload.localId,
             failed: upload.status === 'failed',
+            error: upload.error,
             // Загруженный файл уже на сервере: отменить его на этой плите уже нельзя.
             onCancel: upload.itemId === null ? () => removeUpload(upload.localId) : undefined,
           };
@@ -424,23 +423,12 @@ export default function ProjectScreen() {
         actions: [
           {
             label: t('project.keepDuplicates'),
-            onPress: () => {
-              void (async () => {
-                for (const skip of [...duplicates]) {
-                  const itemId = await acceptDuplicate(skip.uploadId);
-                  if (itemId) await loadItem(projectId, itemId);
-                }
-              })();
-              for (const item of suspected) sendSuspected(item.localId);
-            },
+            onPress: () => void answerDuplicates(projectId, 'keep'),
           },
           {
             label: t('project.hideDuplicates'),
             primary: true,
-            onPress: () => {
-              for (const skip of duplicates) dismissDuplicate(skip.uploadId);
-              for (const item of suspected) void removeUpload(item.localId);
-            },
+            onPress: () => void answerDuplicates(projectId, 'skip'),
           },
         ],
       });
@@ -459,7 +447,7 @@ export default function ProjectScreen() {
           },
           {
             label: t('project.cancelUploads'),
-            onPress: () => void removeProjectUploads(projectId),
+            onPress: () => removeUploads(failed.map((upload) => upload.localId)),
           },
         ],
       });

@@ -52,8 +52,9 @@ export function ProjectHeader({
   // рамка капсулы отнимает 2 px у текста — иначе он обрезается раньше максимума
   const collapsed = Math.min(head > 0 ? head : widest, widest) + 2;
 
+  const pinned = current !== undefined;
   const capsule = useAnimatedStyle(() => {
-    const p = progress.value;
+    const p = pinned ? 0 : progress.value;
     if (!hasContent) {
       return {
         width: collapsed,
@@ -68,18 +69,20 @@ export function ProjectHeader({
     };
   });
   const strip = useAnimatedStyle(() => {
-    const p = Math.min(1, progress.value * 1.7);
+    const value = pinned ? 0 : progress.value;
+    const fade = Math.min(1, value * 1.7);
     return {
-      height: (1 - progress.value) * card,
-      opacity: 1 - p,
-      marginTop: (1 - progress.value) * space.s2,
-      marginBottom: (1 - progress.value) * space.s2,
-      transform: [{ scale: 1 - progress.value * 0.5 }],
+      height: (1 - value) * card,
+      opacity: 1 - fade,
+      marginTop: (1 - value) * space.s2,
+      marginBottom: (1 - value) * space.s2,
+      transform: [{ scale: 1 - value * 0.5 }],
     };
   });
   const ringLook = useAnimatedStyle(() => {
     if (!hasContent) return { opacity: 1, transform: [{ scale: 1 }] };
-    return { opacity: progress.value, transform: [{ scale: progress.value }] };
+    const value = pinned ? 0 : progress.value;
+    return { opacity: value, transform: [{ scale: value }] };
   });
 
   return (

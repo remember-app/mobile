@@ -12,6 +12,7 @@ import { registerPush } from '@/functionality/push/push';
 import { hydrateVideoMuted } from '@/functionality/settings/sound';
 import { hydrateOwnSongs } from '@/functionality/song/mine';
 import { hydrateLibrarySongs, hydrateProjectSongs } from '@/functionality/song/songs';
+import { hydrateDuplicateChoices } from '@/functionality/upload/duplicates-choice';
 import { pump } from '@/functionality/upload/queue';
 import { onAppActive } from '@/integrations/app-state';
 import {
@@ -59,7 +60,7 @@ export function hydrateProject(projectId: ProjectId): void {
 export async function startApp(): Promise<void> {
   hydrateGlobal();
   void setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);
-  await Promise.all([restoreSession(), hydrateVideoMuted()]);
+  await Promise.all([restoreSession(), hydrateVideoMuted(), hydrateDuplicateChoices()]);
   const session = sessionState();
   if ('token' in session) {
     wire();

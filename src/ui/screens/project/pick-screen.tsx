@@ -2,15 +2,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, ChevronDown, ImageOff, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Alert,
-  Linking,
-  Platform,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   beginUploadSession,
@@ -23,6 +15,7 @@ import {
   galleryState,
   loadDeviceAssets,
   loadProjects,
+  markPrepareFailed,
   markSuspected,
   noteDownloadProgress,
   promptContribution,
@@ -282,6 +275,7 @@ export default function PickScreen() {
     const reserved = reserveUploads(
       projectId,
       chosen.map((asset) => ({
+        assetId: asset.id,
         previewUri: asset.uri,
         fileName: asset.fileName,
         kind: asset.kind,
@@ -325,22 +319,28 @@ export default function PickScreen() {
             }
             return true;
           });
-        const filled = new Set<string>();
+        const settled = new Set<string>();
         const handled = new Set<number>();
-        let failedReads = 0;
         let budget = availableRef.current;
         let aborted = false;
         const entries: (Resolved | null)[] = new Array(chosen.length).fill(null);
-        let chain: Promise<void> = Promise.resolve();
-        const take = async (at: number, entry: Resolved | null): Promise<void> => {
+        // Место спрашиваем по одному разу; дубли и чтение при этом идут параллельно.
+        let budgetChain: Promise<void> = Promise.resolve();
+        const withBudget = <T,>(task: () => Promise<T>): Promise<T> => {
+          const run = budgetChain.then(task, task);
+          budgetChain = run.then(
+            () => undefined,
+            () => undefined,
+          );
+          return run;
+        };
+        const take = async (at: number, entry: Resolved): Promise<void> => {
           const slot = reserved[at];
+          if (!slot) return;
           try {
             if (aborted) return;
-            if (!entry || !slot) {
-              if (!entry) failedReads += 1;
-              return;
-            }
             const bySize = await knownItems();
+            if (aborted) return;
             // Тот же размер, пропорции и длительность — скорее всего, кадр уже здесь.
             const candidates = bySize.get(entry.sizeBytes);
             if (candidates && looksSame(candidates, entry)) {
@@ -355,11 +355,16 @@ export default function PickScreen() {
                   durationSeconds: entry.durationSeconds,
                 })
               ) {
-                filled.add(slot.localId);
+                settled.add(slot.localId);
               }
               return;
             }
-            if (budget !== null && entry.sizeBytes > budget) {
+            const stopped = await withBudget(async () => {
+              if (aborted) return true;
+              if (budget === null || entry.sizeBytes <= budget) {
+                if (budget !== null) budget -= entry.sizeBytes;
+                return false;
+              }
               // Недостающее место спрашиваем сразу, не дожидаясь чтения всего набора:
               // ещё не прочитанные файлы оцениваем по средней величине уже прочитанных.
               const remaining = entries.reduce(
@@ -376,25 +381,28 @@ export default function PickScreen() {
                 0,
               );
               const missing = remaining + average * unread - budget;
-              if (missing > 0) {
-                const shared = await new Promise<number | null>((resolve) => {
-                  offerStorage(
-                    projectId,
-                    missing,
-                    (amount) => resolve(amount),
-                    () => resolve(null),
-                  );
-                });
-                if (shared === null) {
-                  aborted = true;
-                  return;
-                }
-                budget += shared;
-                availableRef.current = (availableRef.current ?? 0) + shared;
+              if (missing <= 0) {
+                budget -= entry.sizeBytes;
+                return false;
               }
-            }
-            if (aborted) return;
-            if (budget !== null) budget -= entry.sizeBytes;
+              const shared = await new Promise<number | null>((resolve) => {
+                offerStorage(
+                  projectId,
+                  missing,
+                  (amount) => resolve(amount),
+                  () => resolve(null),
+                );
+              });
+              if (shared === null) {
+                aborted = true;
+                return true;
+              }
+              budget = (budget ?? 0) + shared;
+              availableRef.current = (availableRef.current ?? 0) + shared;
+              budget -= entry.sizeBytes;
+              return false;
+            });
+            if (stopped) return;
             if (
               fillUpload(slot.localId, {
                 uri: entry.uri,
@@ -405,100 +413,111 @@ export default function PickScreen() {
                 durationSeconds: entry.durationSeconds,
               })
             ) {
-              filled.add(slot.localId);
+              settled.add(slot.localId);
             }
           } finally {
             handled.add(at);
           }
         };
-        // Файлы читаются параллельно; каждый уходит в отправку сразу, как только готов, —
-        // медленный файл не держит остальную пачку.
+        // Файлы читаются и проверяются параллельно; отправка сама возьмёт их по порядку дат.
         let next = 0;
-        const reading = Promise.all(
-          Array.from({ length: Math.min(6, chosen.length) }, async () => {
-            for (;;) {
-              const at = next++;
-              if (at >= chosen.length) return;
-              const asset = chosen[at];
-              const slot = reserved[at];
-              if (asset?.kind === 'video' && Platform.OS === 'ios') {
-                let cloud = false;
+        const tasks: Promise<void>[] = [];
+        const workers = Array.from({ length: Math.min(6, chosen.length) }, async () => {
+          for (;;) {
+            if (aborted) return;
+            const at = next++;
+            if (at >= chosen.length) return;
+            const asset = chosen[at];
+            const slot = reserved[at];
+            if (asset?.kind === 'video' && Platform.OS === 'ios') {
+              let cloud = false;
+              try {
+                cloud = await deviceAssetInCloud(asset.id);
+              } catch {
+                cloud = false;
+              }
+              if (cloud) {
                 try {
-                  cloud = await deviceAssetInCloud(asset.id);
-                } catch {
-                  cloud = false;
-                }
-                if (cloud) {
-                  try {
-                    const started = await startAssetStream(asset.id, asset.fileName);
-                    if (
-                      slot &&
-                      startStreamUpload(slot.localId, {
-                        assetId: asset.id,
-                        streamId: started.id,
-                        uri: started.uri,
-                        fileName: asset.fileName,
-                        kind: asset.kind,
-                        capturedAt: asset.createdAt,
-                        durationSeconds: asset.duration,
-                      })
-                    ) {
-                      filled.add(slot.localId);
-                      continue;
-                    }
-                    cancelAssetStream(started.id);
+                  const started = await startAssetStream(asset.id, asset.fileName);
+                  if (
+                    slot &&
+                    startStreamUpload(slot.localId, {
+                      assetId: asset.id,
+                      streamId: started.id,
+                      uri: started.uri,
+                      fileName: asset.fileName,
+                      kind: asset.kind,
+                      capturedAt: asset.createdAt,
+                      durationSeconds: asset.duration,
+                    })
+                  ) {
+                    settled.add(slot.localId);
+                    handled.add(at);
                     continue;
-                  } catch (error) {
-                    console.warn(
-                      `streaming the video ${asset.fileName} failed, falling back:`,
-                      error,
-                    );
                   }
+                  cancelAssetStream(started.id);
+                  continue;
+                } catch (error) {
+                  console.warn(
+                    `streaming the video ${asset.fileName} failed, falling back:`,
+                    error,
+                  );
                 }
               }
-              let entry: Resolved | null = null;
-              if (asset) {
-                try {
-                  const local = await localOf(asset, (progress) => {
-                    if (slot) noteDownloadProgress(slot.localId, progress);
-                  });
-                  entry = {
-                    uri: local.uri,
-                    previewUri: local.previewUri,
-                    fileName: local.fileName,
-                    kind: local.kind,
-                    sizeBytes: local.sizeBytes,
-                    width: asset.width,
-                    height: asset.height,
-                    capturedAt: local.capturedAt,
-                    durationSeconds: local.durationSeconds,
-                  };
-                } catch {
-                  entry = null;
-                }
-              }
-              entries[at] = entry;
-              chain = chain.then(() => take(at, entry));
             }
-          }),
-        );
-        await reading;
-        await chain;
-        if (aborted) {
-          removeUploads(reserved.map((slot) => slot.localId));
-          settleUploadSession(projectId);
-          return;
-        }
-        // Плитки, до которых разбор не дошёл или которые отменили, убираем из галереи.
+            let entry: Resolved | null = null;
+            if (asset) {
+              try {
+                const local = await localOf(asset, (progress) => {
+                  if (slot) noteDownloadProgress(slot.localId, progress);
+                });
+                entry = {
+                  uri: local.uri,
+                  previewUri: local.previewUri,
+                  fileName: local.fileName,
+                  kind: local.kind,
+                  sizeBytes: local.sizeBytes,
+                  width: asset.width,
+                  height: asset.height,
+                  capturedAt: local.capturedAt,
+                  durationSeconds: local.durationSeconds,
+                };
+              } catch {
+                entry = null;
+              }
+            }
+            if (aborted) return;
+            if (!entry) {
+              if (slot) {
+                markPrepareFailed(slot.localId, 'read');
+                settled.add(slot.localId);
+              }
+              handled.add(at);
+              continue;
+            }
+            entries[at] = entry;
+            tasks.push(
+              take(at, entry).catch((error) => {
+                console.warn(`preparing ${asset.fileName} failed:`, error);
+                if (slot) {
+                  markPrepareFailed(slot.localId, 'read');
+                  settled.add(slot.localId);
+                }
+              }),
+            );
+          }
+        });
+        await Promise.all(workers);
+        await Promise.allSettled(tasks);
+        // Отменённые и не дошедшие до разбора плитки убираем; подготовленные и с ошибкой остаются.
         removeUploads(
-          reserved.filter((slot) => !filled.has(slot.localId)).map((slot) => slot.localId),
+          reserved.filter((slot) => !settled.has(slot.localId)).map((slot) => slot.localId),
         );
         settleUploadSession(projectId);
-        if (failedReads > 0) Alert.alert(t('picker.checkFailed'));
-      } catch {
-        removeUploads(reserved.map((slot) => slot.localId));
+      } catch (error) {
+        console.warn(`preparing picked files failed:`, error);
+        for (const slot of reserved) markPrepareFailed(slot.localId, 'read');
         settleUploadSession(projectId);
-        Alert.alert(t('picker.checkFailed'));
       }
     })();
   };

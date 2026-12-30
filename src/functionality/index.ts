@@ -305,6 +305,7 @@ export {
 } from './upload/picker';
 export {
   acceptDuplicate,
+  answerDuplicates,
   beginUploadSession,
   clearUploads,
   type DuplicateSkip,
@@ -315,6 +316,7 @@ export {
   localKeyOf,
   localPlaybackOf,
   localPreviewOf,
+  markPrepareFailed,
   markSuspected,
   noteDownloadProgress,
   onUploaded,

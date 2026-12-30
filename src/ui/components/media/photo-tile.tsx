@@ -38,6 +38,8 @@ import { rememberTileSize, sourceKeyOf } from './viewer/tile-metrics';
 export type TileUpload = {
   localId?: string;
   failed: boolean;
+  /** Код ошибки, понятный человеку текст подставляется по нему. */
+  error?: string | null;
   /** Похоже на уже лежащий кадр: плитка остаётся, но не отправляется. */
   duplicate?: boolean;
   onCancel?: () => void;
@@ -58,6 +60,31 @@ function parseStage(stage: string): Stage {
   };
 }
 
+type Translate = ReturnType<typeof useTranslation>['t'];
+
+function errorLabel(t: Translate, error: string | null | undefined): string {
+  switch (error) {
+    case 'read':
+      return t('upload.errorRead');
+    case 'format':
+      return t('upload.errorFormat');
+    case 'too_large':
+      return t('upload.errorTooLarge');
+    case 'too_many_files':
+      return t('upload.errorTooManyFiles');
+    case 'storage':
+      return t('upload.errorStorage');
+    case 'not_found':
+      return t('upload.errorNotFound');
+    case 'forbidden':
+      return t('upload.errorForbidden');
+    case 'network':
+      return t('upload.errorNetwork');
+    default:
+      return t('upload.errorFailed');
+  }
+}
+
 /** Этап загрузки на плитке: скачивание из облака, очередь, отправка; крестик по нажатию. */
 function UploadOverlay({ upload }: { upload: TileUpload }) {
   const theme = useTheme();
@@ -70,6 +97,8 @@ function UploadOverlay({ upload }: { upload: TileUpload }) {
   const cancellable = active && upload.onCancel !== undefined;
   const [armed, setArmed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Доля скачивания из облака в кольце прогресса; держим до всех ранних выходов.
+  const cloudRef = useRef(false);
   const clearArmTimer = () => {
     if (timer.current !== null) {
       clearTimeout(timer.current);
@@ -101,12 +130,21 @@ function UploadOverlay({ upload }: { upload: TileUpload }) {
   if (failed || duplicate) {
     return (
       <View style={styles.overlay} pointerEvents="none">
-        <View style={styles.badge}>
-          {duplicate ? (
-            <Copy size={22} color={theme.color.onFill} strokeWidth={2} />
-          ) : (
-            <CircleX size={24} color={theme.color.danger} />
-          )}
+        <View style={styles.failed}>
+          <View style={styles.badge}>
+            {duplicate ? (
+              <Copy size={22} color={theme.color.onFill} strokeWidth={2} />
+            ) : (
+              <CircleX size={24} color={theme.color.danger} />
+            )}
+          </View>
+          {failed ? (
+            <View style={styles.errorPill}>
+              <Text role="metaSm" tone="onFill" numberOfLines={2} style={styles.errorText}>
+                {errorLabel(t, upload.error)}
+              </Text>
+            </View>
+          ) : null}
         </View>
       </View>
     );
@@ -116,7 +154,6 @@ function UploadOverlay({ upload }: { upload: TileUpload }) {
   const queued = status === 'waiting' || blocked;
   // Кольцо идёт вперёд без рывков: скачивание из облака занимает первую половину,
   // очередь держит достигнутое, отправка добирает остаток до конца.
-  const cloudRef = useRef(false);
   if (cloud && download > 0) cloudRef.current = true;
   const base = cloudRef.current ? 0.5 : 0;
   const value = cloud ? download * 0.5 : queued ? base : base + progress * (1 - base);
@@ -388,6 +425,20 @@ const styles = StyleSheet.create({
     bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  failed: {
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: '94%',
+  },
+  errorPill: {
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  errorText: {
+    textAlign: 'center',
   },
   badge: {
     width: 44,
