@@ -103,6 +103,7 @@ export default function OnboardingScreen() {
   const input = useRef<TextInputRef>(null);
   const codeInput = useRef<TextInputRef>(null);
   const pending = useRef<(() => void | Promise<void>) | null>(null);
+  const autoInvite = useRef<string | null>(null);
   const touched = useRef(false);
   const seenStep = useRef(false);
   const keyboard = useAnimatedKeyboard();
@@ -297,6 +298,24 @@ export default function OnboardingScreen() {
     void action?.();
   }, []);
 
+  const finish = useCallback(async () => {
+    const invite = pendingInvite();
+    if (invite) {
+      clearPendingInvite();
+      try {
+        const result = await acceptInvite(invite);
+        if ('project' in result) {
+          router.replace({ pathname: '/project/[id]', params: { id: result.project.id } });
+          return;
+        }
+      } catch (error) {
+        // протухшее приглашение не должно останавливать вход
+        console.warn('pending invite could not be accepted:', error);
+      }
+    }
+    router.replace('/home');
+  }, [router]);
+
   const verifyInvite = useCallback(
     async (next: string) => {
       if (next.length !== 6 || busy) return;
@@ -312,6 +331,7 @@ export default function OnboardingScreen() {
         };
         setOutcome('ok');
       } catch {
+        if (pendingInvite() === next) clearPendingInvite();
         setError(t('onboarding.invite.invalid'));
         pending.current = () => setInviteCode('');
         setOutcome('error');
@@ -321,6 +341,15 @@ export default function OnboardingScreen() {
     },
     [busy, email, t],
   );
+
+  useEffect(() => {
+    if (phase !== 'invite' || busy) return;
+    const saved = pendingInvite();
+    if (!saved || autoInvite.current === saved) return;
+    autoInvite.current = saved;
+    setInviteCode(saved);
+    void verifyInvite(saved);
+  }, [busy, phase, verifyInvite]);
 
   const verifyCode = useCallback(
     async (next: string) => {
@@ -336,14 +365,7 @@ export default function OnboardingScreen() {
             setPhase('username');
           };
         } else {
-          pending.current = async () => {
-            const invite = pendingInvite();
-            if (invite) {
-              await acceptInvite(invite);
-              clearPendingInvite();
-            }
-            router.replace('/home');
-          };
+          pending.current = finish;
         }
         setOutcome('ok');
       } catch {
@@ -354,7 +376,7 @@ export default function OnboardingScreen() {
         setBusy(false);
       }
     },
-    [busy, email, router, t],
+    [busy, email, finish, t],
   );
 
   const applyInvite = useCallback(
@@ -447,18 +469,14 @@ export default function OnboardingScreen() {
     setError(null);
     try {
       await setUsername(value);
-      const invite = pendingInvite();
-      if (invite) {
-        await acceptInvite(invite);
-        clearPendingInvite();
-      }
-      router.replace('/home');
     } catch {
       setError(t('onboarding.username.taken'));
-    } finally {
       setBusy(false);
+      return;
     }
-  }, [busy, router, t, username]);
+    await finish();
+    setBusy(false);
+  }, [busy, finish, t, username]);
 
   const blurInput = useCallback(() => {
     if (phase === 'email' || phase === 'username') input.current?.blur();

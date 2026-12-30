@@ -6,6 +6,7 @@ import {
   getProjectInvite,
   rotateProjectInvite,
 } from '@/integrations/api';
+import { readCache, removeCache, writeCache } from '@/integrations/files/cache';
 import type { AppInvite, JoinResult, ProjectInvite, Role } from '@/models';
 import type { ProjectId } from '@/types/id';
 
@@ -22,10 +23,14 @@ const EMPTY: InviteState = { status: 'idle', invite: null, error: null };
 const states = new Map<ProjectId, InviteState>();
 const cacheName = (projectId: ProjectId) => `invite-${projectId}`;
 
-let pending: string | null = null;
+const PENDING_KEY = 'pending-invite';
+const storedInvite = readCache<string>(PENDING_KEY);
+let pending: string | null =
+  typeof storedInvite === 'string' && /^[0-9A-Z]{6}$/.test(storedInvite) ? storedInvite : null;
 
 export function stashInvite(token: string): void {
   pending = token;
+  writeCache(PENDING_KEY, token);
 }
 
 export function pendingInvite(): string | null {
@@ -34,6 +39,7 @@ export function pendingInvite(): string | null {
 
 export function clearPendingInvite(): void {
   pending = null;
+  removeCache(PENDING_KEY);
 }
 const listeners = new Set<() => void>();
 

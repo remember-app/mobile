@@ -1,10 +1,12 @@
+import { config } from '@/config';
 import { copyText, readImage, readText } from '@/integrations/clipboard';
 import { shareText } from '@/integrations/share';
 
 export { copyText, readImage, readText, shareText };
 
 export function inviteLink(token: string): string {
-  return `remember://invite?token=${encodeURIComponent(token)}`;
+  const base = config.api.baseUrl.replace(/\/+$/, '');
+  return `${base}/invite?token=${encodeURIComponent(token)}`;
 }
 
 const INVITE = /^[0-9A-Z]{6}$/;
@@ -52,5 +54,5 @@ export async function copyInviteLink(token: string): Promise<void> {
 
 export async function shareInviteLink(token: string, title?: string): Promise<void> {
   const url = inviteLink(token);
-  await shareText(title === undefined ? url : `${title} — ${url}`, url);
+  await shareText(title === undefined ? url : `${title} — ${url}`);
 }
