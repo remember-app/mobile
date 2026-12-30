@@ -17,13 +17,7 @@ import { AppBar, Board } from '@/ui/kit/chrome/bars';
 import { Button } from '@/ui/kit/controls/button';
 import { BlockHead } from '@/ui/kit/display/block-head';
 import { Text } from '@/ui/kit/primitives/text';
-import { setTheme, space, themed, useTheme, useThemeChoice } from '@/ui/theme';
-
-const THEMES = [
-  { value: 'system', label: 'Система' },
-  { value: 'light', label: 'Светлая' },
-  { value: 'dark', label: 'Тёмная' },
-] as const;
+import { space, themed, useTheme } from '@/ui/theme';
 
 const LANGUAGES = [
   { value: 'ru', label: 'Русский' },
@@ -32,13 +26,12 @@ const LANGUAGES = [
 
 const USERS_NOTE = 'Список пользователей недоступен';
 
-type Open = 'user' | 'theme' | 'language' | null;
+type Open = 'user' | 'language' | null;
 
 type SwitchableUser = { email: string; username: string | null };
 
 export default function DevScreen() {
   const router = useRouter();
-  const theme = useThemeChoice();
   const { color } = useTheme();
   const network = useNetwork();
   const session = useSession();
@@ -132,21 +125,6 @@ export default function DevScreen() {
             {error}
           </Text>
         ) : null}
-        <SettingsSelect
-          label="Тема"
-          value={THEMES.find((option) => option.value === theme)?.label ?? theme}
-          open={open === 'theme'}
-          onToggle={() => setOpen(open === 'theme' ? null : 'theme')}
-          options={THEMES.map((option) => ({
-            value: option.value,
-            label: option.label,
-            selected: option.value === theme,
-          }))}
-          onChange={(next) => {
-            setOpen(null);
-            void setTheme(next);
-          }}
-        />
         <SettingsSelect
           label="Язык"
           value={LANGUAGES.find((option) => option.value === language)?.label ?? language}

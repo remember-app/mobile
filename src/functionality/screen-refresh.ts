@@ -17,12 +17,10 @@ const quiet = (run: () => Promise<unknown>) => void run().catch(() => undefined)
 
 /** Экран открыт: показать кеш и обновить в фоне то, что просрочено. */
 export function refreshScreen(pathname: string): void {
+  // Главный список сам не перезапрашивается при возврате: его обновляют свайп и пуш.
+  if (pathname === '/' || pathname === '/home') return;
   quiet(() => refreshSession());
 
-  if (pathname === '/' || pathname === '/home' || pathname === '/create') {
-    quiet(() => loadProjects());
-    quiet(() => loadAvatar());
-  }
   if (pathname === '/create' || pathname.startsWith('/contacts')) {
     quiet(() => loadContacts());
   }

@@ -181,8 +181,16 @@ function StatTile({
         {icon}
       </StatRing>
       <View style={styles.tileWords}>
-        <Text role="row">{amount}</Text>
-        <Text role="noteSm" tone="muted">
+        <Text role="row" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+          {amount}
+        </Text>
+        <Text
+          role="noteSm"
+          tone="muted"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
           {label}
         </Text>
       </View>

@@ -1,13 +1,12 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import { CalendarDays, Clock, User } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
-  RefreshControl,
   type ScrollViewInstance,
   StyleSheet,
   View,
@@ -20,10 +19,11 @@ import type { ProjectCard as ProjectCardModel } from '@/models';
 import { ProjectCardSkeleton } from '@/ui/components/feedback/skeletons';
 import { ProjectCard } from '@/ui/components/project/project-card';
 import { useProjects } from '@/ui/hooks';
+import { useLogoPress } from '@/ui/kit/chrome/backdrop';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { ActionBar } from '@/ui/kit/controls/action-bar';
 import { Button, IconButton } from '@/ui/kit/controls/button';
-import { space, useTheme } from '@/ui/theme';
+import { space } from '@/ui/theme';
 
 const SCROLL_THRESHOLD = 16;
 
@@ -31,7 +31,7 @@ export default function HomeScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { color } = useTheme();
+  const pressLogo = useLogoPress();
   const [refreshing, setRefreshing] = useState(false);
   const state = useProjects();
   const cards = state.cards;
@@ -73,14 +73,18 @@ export default function HomeScreen() {
     void loadProjects();
   }, []);
 
-  const refresh = async () => {
+  const running = useRef(false);
+  const refresh = useCallback(async () => {
+    if (running.current) return;
+    running.current = true;
     setRefreshing(true);
     try {
       await Promise.allSettled([loadProjects(true), loadAvatar(true)]);
     } finally {
+      running.current = false;
       setRefreshing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (cards.length === 0) {
@@ -120,6 +124,8 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityLabel={t('home.create')}
             onPress={() => router.navigate('/create')}
+            onPressIn={() => pressLogo?.(true)}
+            onPressOut={() => pressLogo?.(false)}
             style={styles.newCard}
           />
         </View>
@@ -141,9 +147,8 @@ export default function HomeScreen() {
             requestAnimationFrame(() => setPlaced(true));
           }}
           showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={color.muted} />
-          }
+          refreshing={refreshing}
+          onRefresh={refresh}
           contentContainerStyle={{
             flexGrow: 1,
             justifyContent: 'flex-end',

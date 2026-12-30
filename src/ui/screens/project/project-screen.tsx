@@ -17,6 +17,7 @@ import {
   loadMontages,
   loadMoreGallery,
   loadMovies,
+  loadProjectCard,
   loadProjects,
   localKeyOf,
   localPreviewOf,
@@ -38,6 +39,7 @@ import {
   shareItems,
   uploadSessionOf,
 } from '@/functionality';
+import { isApiError } from '@/integrations/api';
 import {
   canCreateMontage,
   DUPLICATES_LABEL_COLOR,
@@ -83,10 +85,11 @@ import {
   useUploads,
 } from '@/ui/hooks';
 import { ScreenLogoButton } from '@/ui/kit/chrome/backdrop';
+import { Board, pageBody } from '@/ui/kit/chrome/bars';
 import { BlurBar } from '@/ui/kit/chrome/blur-bar';
 import { IconButton } from '@/ui/kit/controls/button';
 import { CircularSpinner } from '@/ui/kit/display/circular-spinner';
-import { Missing } from '@/ui/screens/chrome';
+import { BackBar, Missing } from '@/ui/screens/chrome';
 import { offerUploadStorage } from '@/ui/storage-offer';
 import { space } from '@/ui/theme';
 
@@ -121,6 +124,9 @@ export default function ProjectScreen() {
   const [viewingMovie, setViewingMovie] = useState<string | null>(null);
   const [duplicatesOn, setDuplicatesOn] = useState(false);
   const [duplicateThreshold, setDuplicateThreshold] = useState(10);
+  const [missing, setMissing] = useState(false);
+  const [lookupFailed, setLookupFailed] = useState(false);
+  const [lookupTry, setLookupTry] = useState(0);
   // Все кадры воспоминания, а не только загруженная страница: подбор идёт по ним.
   const duplicatePool = useRef<Item[]>([]);
   const thresholdRef = useRef(duplicateThreshold);
@@ -147,6 +153,28 @@ export default function ProjectScreen() {
   );
   const transfers = useSelectionTransfers(chosenItems);
   const card = (width - space.s4 * 2 - space.s2 * 4) / 3;
+
+  useEffect(() => {
+    if (project) {
+      setMissing(false);
+      setLookupFailed(false);
+      return;
+    }
+    if (projects.status === 'loading') return;
+    let live = true;
+    setLookupFailed(false);
+    void loadProjectCard(projectId).then(
+      () => undefined,
+      (error) => {
+        if (!live) return;
+        if (isApiError(error) && [400, 403, 404].includes(error.status)) setMissing(true);
+        else setLookupFailed(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [project, projectId, projects.status, lookupTry]);
 
   useEffect(() => {
     markProjectOpened(projectId);
@@ -462,7 +490,16 @@ export default function ProjectScreen() {
   }, [contributionPrompt, deriveFailed, duplicates, failed, projectId, suspected, t]);
   // Возврат после всех хуков: удалённое воспоминание не должно менять их число в кадре.
   if (!project && projects.status !== 'loading') {
-    return <Missing title={t('project.title')} message={t('project.notFound')} />;
+    if (missing) {
+      return <Missing title={t('project.title')} message={t('project.notFound')} />;
+    }
+    if (lookupFailed) {
+      return (
+        <Board bar={<BackBar title={t('project.title')} />} body={pageBody}>
+          <LoadError onRetry={() => setLookupTry((value) => value + 1)} />
+        </Board>
+      );
+    }
   }
   const expandedHeader = banner || notifications.length > 0;
   const top =
@@ -707,6 +744,7 @@ export default function ProjectScreen() {
                   tone="surface"
                   size={52}
                   on={duplicatesOn}
+                  activeTone="plain"
                   disabled={batch !== null}
                   onPress={toggleDuplicates}
                 />

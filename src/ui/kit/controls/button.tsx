@@ -157,6 +157,8 @@ export function IconButton({
   hitX,
   glyph: drawn,
   style,
+  pressTint,
+  activeTone = 'accent',
 }: {
   icon: IconComponent;
   text?: string;
@@ -176,6 +178,8 @@ export function IconButton({
     shiftX?: number;
   };
   style?: StyleProp<ViewStyle>;
+  pressTint?: string;
+  activeTone?: 'accent' | 'plain';
 }) {
   const { hovered, props } = useHoverFocus();
   const reduced = useReducedMotion();
@@ -183,12 +187,14 @@ export function IconButton({
   const { color } = theme;
   const styles = useStyles();
   const lit = on ?? false;
-  const onAccent = lit && tone !== 'paper';
+  const onAccent = lit && tone !== 'paper' && activeTone === 'accent';
   const glyph = disabled
     ? color.faint
     : onAccent
       ? color.onFill
-      : (tint ?? roundGlyph(color, tone, size));
+      : lit && activeTone === 'plain'
+        ? color.accent
+        : (tint ?? roundGlyph(color, tone, size));
   return (
     <Pressable
       accessibilityRole={on === undefined ? 'button' : 'togglebutton'}
@@ -209,33 +215,40 @@ export function IconButton({
         style,
       ]}
     >
-      {text !== undefined ? (
-        <Text role="controlLg" style={{ color: glyph }}>
-          {text}
-        </Text>
-      ) : (
-        <View style={drawn?.shiftX ? { transform: [{ translateX: drawn.shiftX }] } : null}>
-          <Icon
-            icon={icon}
-            size={drawn?.size ?? roundGlyphSize(size)}
-            stroke={drawn?.stroke}
-            color={glyph}
-            fill={tone === 'video' || drawn?.filled ? glyph : undefined}
-          />
-        </View>
-      )}
-      {dot ? (
-        <View
-          style={[
-            styles.dot,
-            {
-              top: Math.round(size * DOT_INSET) - DOT_RING,
-              right: Math.round(size * DOT_INSET) - DOT_RING,
-              borderColor: roundBacking(color, tone, onAccent),
-            },
-          ]}
-        />
-      ) : null}
+      {({ pressed }) => {
+        const shown = pressed && pressTint ? pressTint : glyph;
+        return (
+          <>
+            {text !== undefined ? (
+              <Text role="controlLg" style={{ color: shown }}>
+                {text}
+              </Text>
+            ) : (
+              <View style={drawn?.shiftX ? { transform: [{ translateX: drawn.shiftX }] } : null}>
+                <Icon
+                  icon={icon}
+                  size={drawn?.size ?? roundGlyphSize(size)}
+                  stroke={drawn?.stroke}
+                  color={shown}
+                  fill={tone === 'video' || drawn?.filled ? shown : undefined}
+                />
+              </View>
+            )}
+            {dot ? (
+              <View
+                style={[
+                  styles.dot,
+                  {
+                    top: Math.round(size * DOT_INSET) - DOT_RING,
+                    right: Math.round(size * DOT_INSET) - DOT_RING,
+                    borderColor: roundBacking(color, tone, onAccent),
+                  },
+                ]}
+              />
+            ) : null}
+          </>
+        );
+      }}
     </Pressable>
   );
 }

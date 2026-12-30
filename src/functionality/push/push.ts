@@ -4,7 +4,7 @@ import { readCache, removeCache, writeCache } from '@/integrations/files/cache';
 import { expoPushToken, permissionGranted, pushPlatform } from '@/integrations/notifications';
 import type { PushPlatform } from '@/types/push';
 
-export { onPushOpened, type PushPayload } from '@/integrations/notifications';
+export { onPushOpened, onPushReceived, type PushPayload } from '@/integrations/notifications';
 
 const CACHE = 'push-token';
 

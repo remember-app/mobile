@@ -18,7 +18,16 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { onPushOpened, sessionState, startApp, systemMediaState } from '@/functionality';
+import {
+  currentToken,
+  loadProjects,
+  onPushOpened,
+  onPushReceived,
+  type PushPayload,
+  sessionState,
+  startApp,
+  systemMediaState,
+} from '@/functionality';
 import { refreshScreen } from '@/functionality/screen-refresh';
 import { readLanguage, writeLanguage } from '@/functionality/settings/language';
 import { health } from '@/integrations/api';
@@ -96,12 +105,22 @@ export default function RootLayout() {
   }, [loaded, ready, attempt]);
 
   useEffect(() => {
-    return onPushOpened((payload) => {
+    if (!loaded || !ready) return;
+    const refreshInvite = (payload: PushPayload) => {
+      if (payload.kind === 'invite' && currentToken()) void loadProjects(true);
+    };
+    const stopReceived = onPushReceived(refreshInvite);
+    const stopOpened = onPushOpened((payload) => {
+      refreshInvite(payload);
       if (payload.projectId) {
         router.navigate({ pathname: '/project/[id]', params: { id: payload.projectId } });
       }
     });
-  }, [router]);
+    return () => {
+      stopReceived();
+      stopOpened();
+    };
+  }, [loaded, ready, router]);
 
   useEffect(() => {
     if (!ready) return;

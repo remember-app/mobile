@@ -160,16 +160,8 @@ export function CodeField({
           ref={setRef}
           accessibilityLabel={label}
           value={value}
-          onChangeText={(next) =>
-            onChangeText(
-              (alnum
-                ? next.toUpperCase().replace(/[^0-9A-Z]/g, '')
-                : next.replace(/\D/g, '')
-              ).slice(0, length),
-            )
-          }
+          onChangeText={onChangeText}
           keyboardType={alnum ? 'default' : 'number-pad'}
-          maxLength={length}
           {...(alnum
             ? { autoCapitalize: 'none' as const, autoCorrect: false }
             : { textContentType: 'oneTimeCode' as const, autoComplete: 'one-time-code' as const })}

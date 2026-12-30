@@ -88,6 +88,7 @@ export const ru: typeof en = {
       label: 'Код',
       resend: 'Отправить ещё раз',
       paste: 'Вставить',
+      notFound: 'Не нашли код в буфере',
       error: 'Неверный или просроченный код. Попробуйте ещё раз.',
     },
     username: {

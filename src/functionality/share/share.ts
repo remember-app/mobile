@@ -7,19 +7,43 @@ export function inviteLink(token: string): string {
   return `remember://invite?token=${encodeURIComponent(token)}`;
 }
 
-const CODE = /^[A-Za-z0-9]{6}$/;
+const INVITE = /^[0-9A-Z]{6}$/;
+
+function normalizeInvite(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  const upper = value.toUpperCase();
+  if (INVITE.test(upper)) return upper;
+  const compact = upper.replace(/[\s-]+/g, '');
+  return INVITE.test(compact) ? compact : null;
+}
 
 export function parseInvite(text: string): string | null {
   const value = text.trim();
   if (!value) return null;
-  const found = /[?&](?:token|code)=([^&#\s]+)/.exec(value)?.[1];
-  if (!found) return CODE.test(value) ? value : null;
-  try {
-    const code = decodeURIComponent(found);
-    return CODE.test(code) ? code : null;
-  } catch {
-    return null;
+  const fromParam = /[?&](?:token|code)=([^&#\s]+)/i.exec(value)?.[1];
+  if (fromParam) {
+    try {
+      return normalizeInvite(decodeURIComponent(fromParam));
+    } catch {
+      return null;
+    }
   }
+  const direct = normalizeInvite(value);
+  if (direct) return direct;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return null;
+  const word = /(?:^|[^0-9A-Za-z])([0-9A-Za-z]{6})(?![0-9A-Za-z])/.exec(value)?.[1];
+  return word ? normalizeInvite(word) : null;
+}
+
+export function parseLoginCode(text: string): string | null {
+  const value = text.trim();
+  if (!value) return null;
+  if (/^[\d\s-]+$/.test(value)) {
+    const digits = value.replace(/\D/g, '');
+    return digits ? digits.slice(0, 6) : null;
+  }
+  return /(?:^|\D)(\d{6})(?:\D|$)/.exec(value)?.[1] ?? null;
 }
 
 export async function copyInviteLink(token: string): Promise<void> {

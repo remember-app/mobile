@@ -262,7 +262,7 @@ function Stat({
       <StatRing value={value} size={68} stroke={6}>
         {icon}
       </StatRing>
-      <Text role="meta" tone="muted">
+      <Text role="meta" tone="muted" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
         {label}
       </Text>
     </Pressable>

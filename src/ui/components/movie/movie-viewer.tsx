@@ -39,7 +39,7 @@ import {
 } from '@/integrations/files/media-cache';
 import type { Movie } from '@/models';
 import type { ProjectId } from '@/types/id';
-import { ActionProgress, ImageChecked } from '@/ui/components/media/action-status';
+import { ActionProgress } from '@/ui/components/media/action-status';
 import { PhotoStrip, STRIP_PITCH } from '@/ui/components/media/photo-strip';
 import { viewerLayout } from '@/ui/components/media/viewer/layout';
 import { usePagerStrip } from '@/ui/components/media/viewer/page-position';
@@ -413,10 +413,11 @@ export function MovieViewer({
               />
             ) : (
               <IconButton
-                icon={originalLoaded ? ImageChecked : ImageDown}
+                icon={originalLoaded ? Check : ImageDown}
                 label={originalLoaded ? t('media.originalLoaded') : t('montage.movie.original')}
                 tone="surface"
                 size={44}
+                on={originalLoaded ? true : undefined}
                 onPress={loadOriginal}
               />
             )}

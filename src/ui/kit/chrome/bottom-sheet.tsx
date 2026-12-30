@@ -83,7 +83,8 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.sheet,
   },
   handle: {
-    paddingTop: space.s3 + space.s2,
+    alignItems: 'center',
+    paddingTop: space.s2,
     paddingBottom: space.s2,
   },
   grabber: {

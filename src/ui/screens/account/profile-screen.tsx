@@ -12,7 +12,6 @@ import {
   Languages,
   LogOut,
   Music,
-  Palette,
   Smartphone,
   Users,
 } from 'lucide-react-native';
@@ -63,20 +62,13 @@ import { Card } from '@/ui/kit/primitives/card';
 import { Icon } from '@/ui/kit/primitives/icon';
 import { Text } from '@/ui/kit/primitives/text';
 import { BackBar } from '@/ui/screens/chrome';
-import { setTheme, space, themed, useTheme, useThemeChoice } from '@/ui/theme';
+import { space, themed, useTheme } from '@/ui/theme';
 
 const LANGUAGES = ['ru', 'en'] as const;
-const THEMES = ['system', 'light', 'dark'] as const;
 
 const LANGUAGE_LABELS = {
   ru: 'profile.languages.ru',
   en: 'profile.languages.en',
-} as const;
-
-const THEME_LABELS = {
-  system: 'profile.themes.system',
-  light: 'profile.themes.light',
-  dark: 'profile.themes.dark',
 } as const;
 
 const pad = (value: number): string => String(value).padStart(2, '0');
@@ -99,8 +91,6 @@ export default function ProfileScreen() {
   const ownSongs = useOwnSongs();
   const [language, setLanguage] = useState<Language>(account?.language ?? 'ru');
   const [open, setOpen] = useState(false);
-  const [themeOpen, setThemeOpen] = useState(false);
-  const chosen = useThemeChoice();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -286,15 +276,7 @@ export default function ProfileScreen() {
         />
       }
     >
-      {open || themeOpen ? (
-        <Pressable
-          style={styles.overlay}
-          onPress={() => {
-            setOpen(false);
-            setThemeOpen(false);
-          }}
-        />
-      ) : null}
+      {open ? <Pressable style={styles.overlay} onPress={() => setOpen(false)} /> : null}
       <Card label={t('profile.edit')} onPress={openEdit} style={[styles.pad, styles.person]}>
         <Person
           name={account.name}
@@ -356,10 +338,7 @@ export default function ProfileScreen() {
           label={t('profile.language')}
           value={t(LANGUAGE_LABELS[language])}
           open={open}
-          onToggle={() => {
-            setOpen((was) => !was);
-            setThemeOpen(false);
-          }}
+          onToggle={() => setOpen((was) => !was)}
           options={LANGUAGES.map((item) => ({
             value: item,
             label: t(LANGUAGE_LABELS[item]),
@@ -367,26 +346,6 @@ export default function ProfileScreen() {
           }))}
           onChange={choose}
           icon={Languages}
-        />
-        <Divider style={styles.fullDivider} />
-        <SettingsSelect
-          label={t('profile.theme')}
-          value={t(THEME_LABELS[chosen])}
-          open={themeOpen}
-          onToggle={() => {
-            setThemeOpen((was) => !was);
-            setOpen(false);
-          }}
-          options={THEMES.map((item) => ({
-            value: item,
-            label: t(THEME_LABELS[item]),
-            selected: item === chosen,
-          }))}
-          onChange={(next) => {
-            setThemeOpen(false);
-            void setTheme(next);
-          }}
-          icon={Palette}
         />
       </Card>
 

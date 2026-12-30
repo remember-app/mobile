@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode, useContext } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import type { ProjectId } from '@/types/id';
 import { useGallery, useMontages, useMovies, useProjects } from '@/ui/hooks';
@@ -11,6 +12,13 @@ import { wallpaperFor } from '../internal/wallpaper';
 const CANVAS_W = 2160;
 const CANVAS_H = 4680;
 const LOGO_BOX = 800;
+
+type PressLogo = (pressed: boolean) => void;
+const LogoPress = createContext<PressLogo | null>(null);
+
+export function useLogoPress(): PressLogo | null {
+  return useContext(LogoPress);
+}
 
 /**
  * Фон конкретного экрана: лежит внутри экрана, поэтому при переходе уезжает
@@ -41,6 +49,11 @@ export function ScreenSkin({
   );
   // логотип занимает ту же долю полотна, что и на запечённых фонах
   const logo = LOGO_BOX * Math.max(width / CANVAS_W, height / CANVAS_H);
+  const press = useSharedValue(0);
+  const logoStyle = useAnimatedStyle(() => ({ transform: [{ scale: 1 - press.value * 0.02 }] }));
+  const onLogoPress: PressLogo = (pressed) => {
+    press.value = pressed ? 1 : 0;
+  };
 
   return (
     <View style={styles.skin}>
@@ -55,21 +68,28 @@ export function ScreenSkin({
         />
       ) : null}
       {name === 'dark' && state !== null ? (
-        <Image
-          source={state}
-          style={{
-            position: 'absolute',
-            left: (width - logo) / 2,
-            top: (height - logo) / 2,
-            width: logo,
-            height: logo,
-          }}
-          contentFit="contain"
-          cachePolicy="memory"
+        <Animated.View
           pointerEvents="none"
-        />
+          style={[
+            styles.logo,
+            {
+              left: (width - logo) / 2,
+              top: (height - logo) / 2,
+              width: logo,
+              height: logo,
+            },
+            logoStyle,
+          ]}
+        >
+          <Image
+            source={state}
+            style={StyleSheet.absoluteFill}
+            contentFit="contain"
+            cachePolicy="memory"
+          />
+        </Animated.View>
       ) : null}
-      {children}
+      <LogoPress.Provider value={onLogoPress}>{children}</LogoPress.Provider>
     </View>
   );
 }
@@ -78,6 +98,7 @@ export function ScreenSkin({
 export function ScreenLogoButton({ label, onPress }: { label: string; onPress: () => void }) {
   const { name } = useTheme();
   const { width, height } = useWindowDimensions();
+  const press = useLogoPress();
   if (name !== 'dark') return null;
   const logo = LOGO_BOX * Math.max(width / CANVAS_W, height / CANVAS_H);
   return (
@@ -85,6 +106,8 @@ export function ScreenLogoButton({ label, onPress }: { label: string; onPress: (
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
+      onPressIn={() => press?.(true)}
+      onPressOut={() => press?.(false)}
       style={{
         position: 'absolute',
         left: (width - logo) / 2,
@@ -98,4 +121,5 @@ export function ScreenLogoButton({ label, onPress }: { label: string; onPress: (
 
 const styles = StyleSheet.create({
   skin: { flex: 1 },
+  logo: { position: 'absolute' },
 });

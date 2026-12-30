@@ -233,6 +233,7 @@ export function GalleryHud({
                 tone="surface"
                 size={52}
                 on
+                activeTone="plain"
                 onPress={onSelectingToggle}
               />
             ) : (

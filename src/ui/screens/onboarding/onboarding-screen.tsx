@@ -1,7 +1,7 @@
 import { Image as ExpoImage } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Mail } from 'lucide-react-native';
+import { ClipboardPaste, Mail } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -31,8 +31,11 @@ import {
   confirmCode,
   isUsernameShapeValid,
   loadSystemMedia,
+  parseInvite,
+  parseLoginCode,
   pendingInvite,
   readLastEmail,
+  readText,
   requestCode,
   sessionState,
   setUsername,
@@ -40,11 +43,13 @@ import {
   systemMediaState,
   writeLastEmail,
 } from '@/functionality';
+import { ClipboardPasteButton, isPasteButtonAvailable } from '@/integrations/clipboard';
 import { ArrowField } from '@/ui/components/forms/arrow-field';
 import { CodeInput, type CodeOutcome } from '@/ui/components/forms/code-input';
 import { useSystemMedia } from '@/ui/hooks';
 import { Button } from '@/ui/kit/controls/button';
 import type { TextInputRef } from '@/ui/kit/controls/field';
+import { PRESS } from '@/ui/kit/internal/interaction';
 import { Text } from '@/ui/kit/primitives/text';
 import { radius, space, useTheme } from '@/ui/theme';
 
@@ -352,6 +357,89 @@ export default function OnboardingScreen() {
     [busy, email, router, t],
   );
 
+  const applyInvite = useCallback(
+    (next: string) => {
+      setError(null);
+      setInviteCode(next);
+      if (next.length === 6) void verifyInvite(next);
+    },
+    [verifyInvite],
+  );
+
+  const pasteInvite = useCallback(
+    (text: string) => {
+      const next = parseInvite(text);
+      if (!next) {
+        setError(t('onboarding.invite.notFound'));
+        setInviteCode('');
+        return;
+      }
+      applyInvite(next);
+    },
+    [applyInvite, t],
+  );
+
+  const typeInvite = useCallback(
+    (raw: string) => {
+      const value = raw.trim();
+      if (!value) {
+        setInviteCode('');
+        return;
+      }
+      const compact = value.replace(/[\s-]+/g, '');
+      const shaped = /^[0-9A-Za-z\s-]+$/.test(value);
+      if (shaped && (compact.length <= 6 || !/\s/.test(value))) {
+        applyInvite(
+          value
+            .toUpperCase()
+            .replace(/[^0-9A-Z]/g, '')
+            .slice(0, 6),
+        );
+        return;
+      }
+      pasteInvite(value);
+    },
+    [applyInvite, pasteInvite],
+  );
+
+  const applyLogin = useCallback(
+    (next: string) => {
+      setError(null);
+      setCode(next);
+      if (next.length === 6) void verifyCode(next);
+    },
+    [verifyCode],
+  );
+
+  const pasteLogin = useCallback(
+    (text: string) => {
+      const next = parseLoginCode(text);
+      if (next?.length !== 6) {
+        setError(t('onboarding.code.notFound'));
+        setCode('');
+        return;
+      }
+      applyLogin(next);
+    },
+    [applyLogin, t],
+  );
+
+  const typeLogin = useCallback(
+    (raw: string) => {
+      const value = raw.trim();
+      if (!value) {
+        setCode('');
+        return;
+      }
+      if (/^[\d\s-]+$/.test(value) && value.replace(/\D/g, '').length <= 6) {
+        applyLogin(value.replace(/\D/g, ''));
+        return;
+      }
+      pasteLogin(value);
+    },
+    [applyLogin, pasteLogin],
+  );
+
   const submitUsername = useCallback(async () => {
     const value = username.trim();
     if (!isUsernameShapeValid(value) || busy) return;
@@ -601,16 +689,16 @@ export default function OnboardingScreen() {
                 key="invite-code"
                 label={t('onboarding.invite.code')}
                 value={inviteCode}
-                onChangeText={(next) => {
-                  setInviteCode(next);
-                  if (next.length === 6) void verifyInvite(next);
-                }}
+                onChangeText={typeInvite}
                 outcome={outcome}
                 onSettled={onOutcomeSettled}
                 onFocus={() => setStepIndex(2)}
                 inputRef={codeInput}
                 alnum
               />
+              <View style={styles.pasteRow}>
+                <PasteAction label={t('onboarding.invite.paste')} onText={pasteInvite} />
+              </View>
             </>
           ) : phase === 'code' ? (
             <>
@@ -629,15 +717,15 @@ export default function OnboardingScreen() {
                 key="email-code"
                 label={t('onboarding.code.label')}
                 value={code}
-                onChangeText={(next) => {
-                  setCode(next);
-                  if (next.length === 6) void verifyCode(next);
-                }}
+                onChangeText={typeLogin}
                 outcome={outcome}
                 onSettled={onOutcomeSettled}
                 onFocus={() => setStepIndex(2)}
                 inputRef={codeInput}
               />
+              <View style={styles.pasteRow}>
+                <PasteAction label={t('onboarding.code.paste')} onText={pasteLogin} />
+              </View>
             </>
           ) : phase === 'username' ? (
             <ArrowField
@@ -668,6 +756,41 @@ export default function OnboardingScreen() {
         </View>
       </Animated.View>
     </View>
+  );
+}
+
+function PasteAction({ label, onText }: { label: string; onText: (text: string) => void }) {
+  const { color } = useTheme();
+  const reduced = useReducedMotion();
+  if (isPasteButtonAvailable) {
+    return (
+      <ClipboardPasteButton
+        acceptedContentTypes={['plain-text', 'url']}
+        cornerStyle="capsule"
+        backgroundColor={color.surface}
+        foregroundColor={color.paper}
+        style={styles.systemPaste}
+        onPress={(data) => onText(data.type === 'text' ? data.text : '')}
+      />
+    );
+  }
+  const paste = () => {
+    void readText().then(onText, () => onText(''));
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={paste}
+      style={({ pressed }) => [
+        styles.pastePill,
+        { backgroundColor: color.surface, borderColor: color.line },
+        pressed && !reduced ? PRESS : null,
+      ]}
+    >
+      <ClipboardPaste size={16} color={color.accent} />
+      <Text role="controlSm">{label}</Text>
+    </Pressable>
   );
 }
 
@@ -749,5 +872,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: space.s3,
+  },
+  pasteRow: {
+    alignItems: 'center',
+  },
+  pastePill: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.s2,
+    paddingHorizontal: space.s3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  systemPaste: {
+    width: 136,
+    height: 36,
   },
 });

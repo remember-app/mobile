@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { copyInviteLink, shareInviteLink } from '@/functionality';
 import { IconButton } from '@/ui/kit/controls/button';
 import { Text } from '@/ui/kit/primitives/text';
-import { space, themed } from '@/ui/theme';
+import { space, themed, useTheme } from '@/ui/theme';
 
 export function InviteCode({
   token,
@@ -17,6 +17,7 @@ export function InviteCode({
   height?: number;
 }) {
   const { t } = useTranslation();
+  const { color } = useTheme();
   const styles = useStyles();
   return (
     <View style={[styles.row, { minHeight: height }]}>
@@ -30,6 +31,7 @@ export function InviteCode({
           tone="ghost"
           size={44}
           disabled={!token}
+          pressTint={color.accent}
           onPress={() => token && void copyInviteLink(token)}
         />
         <IconButton
@@ -38,6 +40,7 @@ export function InviteCode({
           tone="ghost"
           size={44}
           disabled={!token}
+          pressTint={color.accent}
           onPress={() => token && void shareInviteLink(token, title)}
         />
       </View>

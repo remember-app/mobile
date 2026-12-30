@@ -1,4 +1,3 @@
-import { Check, Image as ImageGlyph } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 
 import { CircularProgress } from '@/ui/kit/display/circular-progress';
@@ -53,43 +52,3 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
 });
-
-export function ImageChecked({
-  size = 24,
-  color,
-  strokeWidth = 2,
-  fill,
-}: {
-  size?: number;
-  color?: string;
-  strokeWidth?: number;
-  fill?: string;
-}) {
-  const { color: themeColor } = useTheme();
-  const badge = Math.round(size * 0.5);
-  return (
-    <View style={{ width: size, height: size }}>
-      <ImageGlyph
-        size={size}
-        color={color ?? themeColor.paper}
-        strokeWidth={strokeWidth}
-        fill={fill}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          right: -2,
-          bottom: -2,
-          width: badge + 4,
-          height: badge + 4,
-          borderRadius: (badge + 4) / 2,
-          backgroundColor: themeColor.surface,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Check size={badge} color={color ?? themeColor.paper} strokeWidth={strokeWidth + 0.6} />
-      </View>
-    </View>
-  );
-}

@@ -57,7 +57,7 @@ import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Text } from '@/ui/kit/primitives/text';
 import { photo, radius, space, useTheme } from '@/ui/theme';
-import { ActionProgress, ImageChecked } from './action-status';
+import { ActionProgress } from './action-status';
 import { PhotoInfo } from './info/photo-info';
 import type { Rect } from './photo-grid';
 import { PhotoStrip, STRIP_PITCH } from './photo-strip';
@@ -97,7 +97,6 @@ type Props = {
 
 type Phase = 'entering' | 'open' | 'leaving';
 
-const HUD_GAP = 60;
 const MAX_ZOOM = 2.5;
 
 const TIMING = {
@@ -873,7 +872,7 @@ export function PhotoViewer({
             styles.bar,
             styles.hud,
             styles.speedBar,
-            { top: hudBelow, paddingTop: insets.top, paddingHorizontal: layout.hudSide },
+            { top: hudBelow, paddingHorizontal: layout.hudSide },
           ]}
         >
           <View
@@ -901,7 +900,10 @@ export function PhotoViewer({
           >
             <BackButton label={t('action.back')} size={44} onPress={leave} />
             <View
-              style={[styles.hudWords, { maxWidth: width - layout.hudSide * 2 - 88 - HUD_GAP * 2 }]}
+              style={[
+                styles.hudWords,
+                { maxWidth: width - layout.hudSide * 2 - 88 - space.s2 * 2 },
+              ]}
             >
               {currentPhoto?.capturedAt ? (
                 <View
@@ -928,10 +930,18 @@ export function PhotoViewer({
                 <View
                   style={[
                     styles.statusPill,
-                    { backgroundColor: theme.color.surface, borderColor: theme.color.line },
+                    {
+                      backgroundColor: theme.color.surface,
+                      borderColor:
+                        currentPhoto.derive === 'failed' ? theme.color.danger : theme.color.line,
+                    },
                   ]}
                 >
-                  <Text role="meta" numberOfLines={1}>
+                  <Text
+                    role="meta"
+                    numberOfLines={1}
+                    tone={currentPhoto.derive === 'failed' ? 'danger' : undefined}
+                  >
                     {currentPhoto.derive === 'failed'
                       ? t('media.processingFailed')
                       : t('media.processing')}
@@ -945,7 +955,7 @@ export function PhotoViewer({
                   <IconButton
                     icon={Check}
                     label={t('project.select')}
-                    tone="surface"
+                    tone={selected ? 'surface' : 'outline'}
                     size={44}
                     on={selected}
                     onPress={onSelect}
@@ -1011,10 +1021,11 @@ export function PhotoViewer({
                   />
                 ) : (
                   <IconButton
-                    icon={originalLoaded ? ImageChecked : ImageDown}
+                    icon={originalLoaded ? Check : ImageDown}
                     label={originalLoaded ? t('media.originalLoaded') : t('action.original')}
                     tone="surface"
                     size={44}
+                    on={originalLoaded ? true : undefined}
                     onPress={toggleOriginal}
                   />
                 )

@@ -2,10 +2,12 @@ import { currentToken, onSignOut } from '@/functionality/auth/session';
 import {
   createProject as apiCreateProject,
   deleteProject as apiDeleteProject,
+  getProject as apiGetProject,
   updateProject as apiUpdateProject,
   listProjects,
 } from '@/integrations/api';
 import type { Contribution, Project, ProjectCard } from '@/models';
+import type { ProjectId } from '@/types/id';
 
 import { CACHE_TTL, dropCached, readCached, writeCached } from '../cache';
 
@@ -219,6 +221,13 @@ export async function loadProjects(force = false): Promise<void> {
     }
   })();
   return inFlight;
+}
+
+export async function loadProjectCard(projectId: ProjectId): Promise<ProjectCard> {
+  const token = currentToken();
+  if (!token) throw new Error('not signed in');
+  const project = await apiGetProject(token, projectId);
+  return upsertProjectCard(project);
 }
 
 export async function loadMoreProjects(): Promise<void> {

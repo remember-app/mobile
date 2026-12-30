@@ -88,6 +88,7 @@ export const en = {
       label: 'Code',
       resend: 'Send again',
       paste: 'Paste',
+      notFound: 'No code found in the clipboard',
       error: 'Invalid or expired code. Try again.',
     },
     username: {
