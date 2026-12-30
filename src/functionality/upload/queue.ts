@@ -37,6 +37,8 @@ import { limiter, runParts } from './pool';
 const MAX_FILES = 6;
 /** Частей в полёте на всю очередь: столько восьмимегабайтных кусков держим в памяти. */
 const MAX_TRANSFERS = 6;
+/** Частей одного файла одновременно: на медленной сети меньше потоков — быстрее каждая. */
+const PARTS_PER_FILE = 3;
 /** Пауза перед повтором временной ошибки: растёт до этого предела. */
 const RETRY_MAX_MS = 30_000;
 
@@ -1273,7 +1275,7 @@ async function send(item: QueuedUpload, token: string): Promise<Sent | null> {
     addPart(file.localId, number, etag);
   };
 
-  const failure = await runParts(total, MAX_TRANSFERS, sendPart);
+  const failure = await runParts(total, PARTS_PER_FILE, sendPart);
   if (failure instanceof StoragePausedError) {
     const latest = state.items.find((candidate) => candidate.localId === file.localId);
     if (latest) update(latest.localId, { status: 'blocked', error: 'storage' });
