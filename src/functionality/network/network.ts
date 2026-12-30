@@ -83,7 +83,9 @@ export function setNetworkOverride(online: boolean | null): void {
   emit();
   notifyConnection();
   if (online === null) {
-    void refreshNetwork();
+    void refreshNetwork().then(() => {
+      if (isOnline() && !probing) void probe();
+    });
     return;
   }
   if (online) void probe();
@@ -160,7 +162,7 @@ function startHeartbeat(): void {
 }
 
 async function probe(): Promise<void> {
-  if (!isOnline()) return;
+  if (!appActive || !isOnline()) return;
   if (probing) {
     pendingProbe = true;
     return;
@@ -174,15 +176,15 @@ async function probe(): Promise<void> {
     await health();
   } catch {
     // исход запроса уже передан через onApiOutcome
-  } finally {
-    probing = false;
-    setChecking(false);
   }
-  if (pendingProbe) {
+  probing = false;
+  if (pendingProbe && appActive && isOnline()) {
     pendingProbe = false;
     void probe();
     return;
   }
+  pendingProbe = false;
+  setChecking(false);
   reschedule();
 }
 
@@ -197,8 +199,16 @@ onApiOutcome((reachable, startedAt) => {
   setServer('unreachable');
 });
 
+let networkEpoch = 0;
+
 function apply(connection: Connection): void {
-  device = { status: connection.online ? 'online' : 'offline', type: connection.type };
+  networkEpoch += 1;
+  const next = {
+    status: connection.online ? ('online' as const) : ('offline' as const),
+    type: connection.type,
+  };
+  if (device.status === next.status && device.type === next.type) return;
+  device = next;
   markStale();
   cancelRetry();
   cancelHeartbeat();
@@ -209,20 +219,34 @@ function apply(connection: Connection): void {
 }
 
 export async function refreshNetwork(): Promise<void> {
+  const epoch = networkEpoch;
   const connection = await networkStatus().catch(() => null);
-  if (connection) apply(connection);
+  if (!connection || networkEpoch !== epoch) return;
+  apply(connection);
 }
 
 watchAppActive((active) => {
   appActive = active;
   if (active) {
     attempt = 0;
-    void refreshNetwork();
+    void refreshNetwork().then(() => {
+      if (appActive && isOnline() && !probing) void probe();
+    });
     return;
   }
   cancelRetry();
   cancelHeartbeat();
 });
 
-watchNetwork(apply);
-void networkStatus().then(apply, () => undefined);
+// Первичный опрос сети не должен затирать более свежее событие от системы.
+let heardDevice = false;
+watchNetwork((connection) => {
+  heardDevice = true;
+  apply(connection);
+});
+void networkStatus().then(
+  (connection) => {
+    if (!heardDevice) apply(connection);
+  },
+  () => undefined,
+);

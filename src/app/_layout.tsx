@@ -24,17 +24,14 @@ import {
   onPushOpened,
   onPushReceived,
   type PushPayload,
-  sessionState,
   startApp,
-  systemMediaState,
 } from '@/functionality';
 import { refreshScreen } from '@/functionality/screen-refresh';
 import { readLanguage, writeLanguage } from '@/functionality/settings/language';
-import { health } from '@/integrations/api';
+import { watchAppActive } from '@/integrations/app-state';
 import type { ProjectId } from '@/types/id';
 import { maybeCloseOpenRows } from '@/ui/components/common/swipe-row';
-import { NetworkShell } from '@/ui/components/feedback/network-banner';
-import { NoConnection } from '@/ui/components/feedback/no-connection';
+import { NetworkIndicator } from '@/ui/components/feedback/network-indicator';
 import { useSession } from '@/ui/hooks';
 import { applyLanguage } from '@/ui/i18n';
 import { ScreenSkin } from '@/ui/kit/chrome/backdrop';
@@ -44,6 +41,9 @@ import { useTheme } from '@/ui/theme';
 
 void SplashScreen.preventAutoHideAsync();
 lockPortrait();
+
+/** Приложение уже запущено в этом JS-процессе: повторный вход экрана не ждёт загрузку заново. */
+let booted = false;
 
 /** Route groups like `(account)` are invisible in the URL, so they must not reach the wallpaper. */
 function withoutGroups(name: string): string {
@@ -56,10 +56,8 @@ export default function RootLayout() {
   const pathname = usePathname();
   const session = useSession();
   const accountLanguage = 'account' in session ? session.account.language : null;
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(booted);
   const languageSynced = useRef(false);
-  const [gate, setGate] = useState<'checking' | 'ready' | 'blocked'>('checking');
-  const [attempt, setAttempt] = useState(0);
   const [loaded] = useFonts({
     Onest_400Regular,
     Onest_500Medium,
@@ -70,7 +68,12 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
-    void Promise.all([startApp(), preloadWallpapers()]).finally(() => setReady(true));
+    if (!booted) {
+      void Promise.all([startApp(), preloadWallpapers()]).finally(() => {
+        booted = true;
+        setReady(true);
+      });
+    }
     void readLanguage().then((stored) => {
       if (!languageSynced.current) void applyLanguage(stored);
     });
@@ -87,24 +90,13 @@ export default function RootLayout() {
     if (loaded && ready) void SplashScreen.hideAsync();
   }, [loaded, ready]);
 
+  // Возврат из фона не должен возвращать экран загрузки поверх уже открытого приложения.
   useEffect(() => {
     if (!loaded || !ready) return;
-    let live = true;
-    setGate('checking');
-    health().then(
-      () => {
-        if (live) setGate('ready');
-      },
-      () => {
-        if (!live) return;
-        const cached = 'token' in sessionState() || systemMediaState().length > 0;
-        setGate(cached ? 'ready' : 'blocked');
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [loaded, ready, attempt]);
+    return watchAppActive((active) => {
+      if (active) void SplashScreen.hideAsync();
+    });
+  }, [loaded, ready]);
 
   useEffect(() => {
     if (!loaded || !ready) return;
@@ -152,28 +144,23 @@ export default function RootLayout() {
                     return false;
                   }}
                 >
-                  <NetworkShell>
-                    {gate === 'checking' ? null : gate === 'blocked' ? (
-                      <NoConnection onRetry={() => setAttempt((value) => value + 1)} />
-                    ) : (
-                      <Stack
-                        screenOptions={{
-                          headerShown: false,
-                          animation: 'slide_from_right',
-                          animationDuration: 220,
-                          contentStyle: { backgroundColor: 'transparent' },
-                        }}
-                        screenLayout={({ route, children }) => (
-                          <ScreenSkin
-                            routeName={withoutGroups(route.name)}
-                            projectId={(route.params as { id?: ProjectId } | undefined)?.id}
-                          >
-                            {children}
-                          </ScreenSkin>
-                        )}
-                      />
+                  <Stack
+                    screenOptions={{
+                      headerShown: false,
+                      animation: 'slide_from_right',
+                      animationDuration: 220,
+                      contentStyle: { backgroundColor: 'transparent' },
+                    }}
+                    screenLayout={({ route, children }) => (
+                      <ScreenSkin
+                        routeName={withoutGroups(route.name)}
+                        projectId={(route.params as { id?: ProjectId } | undefined)?.id}
+                      >
+                        {children}
+                      </ScreenSkin>
                     )}
-                  </NetworkShell>
+                  />
+                  <NetworkIndicator />
                 </View>
               </ThemeProvider>
             </BottomSheetModalProvider>

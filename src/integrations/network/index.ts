@@ -5,9 +5,11 @@ export type Connection = {
   type: string | null;
 };
 
+// isInternetReachable врёт при рабочем API (например, в локальной сети без выхода в интернет),
+// поэтому о сети судим по подключению к интерфейсу, а доступность сервера проверяет health.
 function read(state: Network.NetworkState): Connection {
   return {
-    online: state.isConnected === true && state.isInternetReachable !== false,
+    online: state.isConnected !== false,
     type: state.type === undefined ? null : String(state.type),
   };
 }

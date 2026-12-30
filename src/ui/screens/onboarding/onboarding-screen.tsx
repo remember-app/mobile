@@ -71,6 +71,15 @@ const CAPTION_CARD_SHIFT = (10 * (1 - 0.7)) / (1.4 - 0.7);
 type Phase = 'providers' | 'email' | 'invite' | 'code' | 'username';
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+let introTaken = false;
+
+/** Экран загрузки онбординга показываем только при холодном открытии приложения. */
+function takeIntro(): boolean {
+  if (introTaken) return false;
+  introTaken = true;
+  return true;
+}
+
 export default function OnboardingScreen() {
   const { t, i18n } = useTranslation();
   const { color, name } = useTheme();
@@ -86,14 +95,15 @@ export default function OnboardingScreen() {
   const [outcome, setOutcome] = useState<CodeOutcome | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const [revealed, setRevealed] = useState(false);
+  const [coldIntro] = useState(takeIntro);
+  const [loaded, setLoaded] = useState(!coldIntro);
+  const [revealed, setRevealed] = useState(!coldIntro);
   const router = useRouter();
   const step = useSharedValue(0);
   const drift = useSharedValue(0);
-  const intro = useSharedValue(0);
+  const intro = useSharedValue(coldIntro ? 0 : 1);
   const pulse = useSharedValue(0);
-  const photoIn = useSharedValue(0);
+  const photoIn = useSharedValue(coldIntro ? 0 : 1);
   const preparingOpacity = useSharedValue(0);
   const readyOpacity = useSharedValue(0);
   const brandHeight = useSharedValue(0);
@@ -138,14 +148,14 @@ export default function OnboardingScreen() {
   }, [drift, reducedMotion]);
 
   useEffect(() => {
-    if (reducedMotion) return;
+    if (!coldIntro || reducedMotion) return;
     pulse.value = withRepeat(
       withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.sin) }),
       -1,
       true,
     );
     return () => cancelAnimation(pulse);
-  }, [pulse, reducedMotion]);
+  }, [coldIntro, pulse, reducedMotion]);
 
   useEffect(() => {
     if (!seenStep.current) {
@@ -199,12 +209,12 @@ export default function OnboardingScreen() {
   }, []);
 
   useEffect(() => {
-    if (loaded) return;
+    if (!coldIntro || loaded) return;
     const timer = setTimeout(() => {
       preparingOpacity.value = withTiming(1, { duration: 600, easing: Easing.out(Easing.cubic) });
     }, PREPARING_MS);
     return () => clearTimeout(timer);
-  }, [loaded, preparingOpacity]);
+  }, [coldIntro, loaded, preparingOpacity]);
 
   const reveal = useCallback(() => {
     photoIn.value = withTiming(1, { duration: PHOTO_IN_MS, easing: Easing.out(Easing.cubic) });
@@ -212,7 +222,7 @@ export default function OnboardingScreen() {
   }, [photoIn]);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!coldIntro || !loaded) return;
     preparingOpacity.value = withTiming(0, { duration: 260, easing: Easing.out(Easing.cubic) });
     readyOpacity.value = withTiming(1, { duration: 420, easing: Easing.out(Easing.cubic) });
     const timer = setTimeout(() => {
@@ -230,7 +240,7 @@ export default function OnboardingScreen() {
       );
     }, READY_HOLD_MS);
     return () => clearTimeout(timer);
-  }, [intro, loaded, preparingOpacity, pulse, readyOpacity, reveal]);
+  }, [coldIntro, intro, loaded, preparingOpacity, pulse, readyOpacity, reveal]);
 
   useEffect(() => {
     if (!revealed) return;

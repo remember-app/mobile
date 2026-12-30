@@ -4,11 +4,6 @@ export const ru: typeof en = {
   app: {
     name: 'Remember',
   },
-  connection: {
-    title: 'Нужна сеть',
-    text: 'Подключитесь к интернету — без него приложение не загрузит данные.',
-    retry: 'Повторить',
-  },
   action: {
     back: 'Назад',
     cancel: 'Отмена',
@@ -365,8 +360,6 @@ export const ru: typeof en = {
   network: {
     noNetwork: 'Нет сети',
     noServer: 'Нет связи с сервером',
-    connecting: 'Подключаемся',
-    connected: 'Подключено',
   },
   montage: {
     title: 'Ролики',

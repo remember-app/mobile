@@ -2,11 +2,6 @@ export const en = {
   app: {
     name: 'Remember',
   },
-  connection: {
-    title: 'Network required',
-    text: 'Connect to the internet — the app needs it to load your data.',
-    retry: 'Try again',
-  },
   action: {
     back: 'Back',
     cancel: 'Cancel',
@@ -364,8 +359,6 @@ export const en = {
   network: {
     noNetwork: 'No network',
     noServer: 'No server connection',
-    connecting: 'Connecting',
-    connected: 'Connected',
   },
   montage: {
     title: 'Videos',
