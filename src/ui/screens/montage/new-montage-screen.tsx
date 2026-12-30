@@ -28,7 +28,6 @@ import {
 import { isApiError } from '@/integrations/api';
 import {
   isDuplicatesLabel,
-  itemDate,
   itemThumb,
   type MontagePreferenceCatalog,
   type MontageTemplate,
@@ -43,6 +42,7 @@ import {
   isFiltered,
   memoryDays,
   NO_FILTERS,
+  orderItems,
 } from '@/ui/components/gallery/gallery-filters';
 import { GalleryViewer, useGalleryViewer } from '@/ui/components/media/gallery-viewer';
 import { useMediaInfo } from '@/ui/components/media/info/media-info';
@@ -260,11 +260,7 @@ export default function NewMontageScreen() {
 
   const shots = useMemo(() => {
     const visible = filterItems(gallery.items, filters, duplicatesLabelId);
-    return [...visible].sort((left, right) => {
-      const leftAt = itemDate(left).getTime();
-      const rightAt = itemDate(right).getTime();
-      return filters.sort === 'new' ? leftAt - rightAt : rightAt - leftAt;
-    });
+    return orderItems(visible, filters.sort);
   }, [duplicatesLabelId, filters, gallery.items]);
 
   const media = useGalleryMedia(shots);

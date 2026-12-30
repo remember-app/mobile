@@ -354,7 +354,7 @@ export default function ProjectScreen() {
 
     const loaded = new Map(visibleItems.map((item) => [item.id, item] as const));
     const occupied = new Set<string>();
-    const entries: { at: number; photo: Photo }[] = [];
+    const entries: { at: number; tie: string; photo: Photo }[] = [];
     for (const upload of pending) {
       if (upload.itemId !== null) occupied.add(upload.itemId);
       const item = upload.itemId === null ? undefined : loaded.get(upload.itemId);
@@ -363,20 +363,26 @@ export default function ProjectScreen() {
         // Пока загрузка числится в списке, плиткой остаётся она: кольцо прогресса
         // доигрывает до конца и только потом уступает место кадру.
         const date = item.media.meta.at === null && captured ? captured : itemDate(item);
-        entries.push({ at: date.getTime(), photo: filePhoto(item, upload) });
+        entries.push({ at: date.getTime(), tie: item.id, photo: filePhoto(item, upload) });
         continue;
       }
       entries.push({
         at: (captured ?? new Date()).getTime(),
+        tie: upload.itemId ?? upload.localId,
         photo: sendingPhoto(upload, upload.itemId ?? upload.localId),
       });
     }
     for (const item of visibleItems) {
       if (occupied.has(item.id)) continue;
-      entries.push({ at: itemDate(item).getTime(), photo: filePhoto(item) });
+      entries.push({ at: itemDate(item).getTime(), tie: item.id, photo: filePhoto(item) });
     }
+    const direction = filters.sort === 'new' ? 1 : -1;
     return entries
-      .sort((left, right) => (filters.sort === 'new' ? left.at - right.at : right.at - left.at))
+      .sort(
+        (left, right) =>
+          direction *
+          (left.at - right.at || (left.tie < right.tie ? -1 : left.tie > right.tie ? 1 : 0)),
+      )
       .map((entry) => entry.photo);
   }, [
     filters,

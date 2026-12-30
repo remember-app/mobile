@@ -11,7 +11,7 @@ import {
   updateItemComment,
 } from '@/integrations/api';
 import { clearMediaGroup } from '@/integrations/files/media-cache';
-import type { Analysis, Item } from '@/models';
+import { type Analysis, type Item, itemDate } from '@/models';
 import type { LabelId, ProjectId, ProjectItemId } from '@/types/id';
 
 import { CACHE_TTL, cacheFresh, dropCached, readCached, writeCached } from '../cache';
@@ -161,14 +161,68 @@ export function setItemAnalyses(
   persist(projectId);
 }
 
-function mergeItem(projectId: ProjectId, item: Item): void {
+/** Порядок сервера: дата съёмки по убыванию, при равных — по идентификатору по убыванию. */
+export function compareItems(left: Item, right: Item): number {
+  const delta = itemDate(right).getTime() - itemDate(left).getTime();
+  if (delta !== 0) return delta;
+  if (left.id === right.id) return 0;
+  return left.id < right.id ? 1 : -1;
+}
+
+/** Свежие поля кадра без смены его даты: дата плитки не должна меняться на лету. */
+function withKeptDate(previous: Item, next: Item, keepDate: boolean): Item {
+  if (!keepDate) return next;
+  const at = previous.media.meta.at;
+  if (next.media.meta.at?.getTime() === at?.getTime()) return next;
+  return { ...next, media: { ...next.media, meta: { ...next.media.meta, at } } };
+}
+
+function insertOrdered(items: Item[], item: Item): Item[] {
+  const at = items.findIndex((candidate) => compareItems(candidate, item) > 0);
+  if (at < 0) return [...items, item];
+  return [...items.slice(0, at), item, ...items.slice(at)];
+}
+
+/**
+ * Вливает страницу сервера в уже показанный список: порядок и даты показанных плиток
+ * остаются прежними, добавляются только новые кадры, пропавшие с сервера убираются.
+ */
+function mergePage(existing: Item[], page: Item[], complete: boolean): Item[] {
+  if (existing.length === 0) return [...page];
+  const fresh = new Map(page.map((item) => [item.id, item] as const));
+  const tail = complete ? undefined : page.at(-1);
+  const kept: Item[] = [];
+  const present = new Set<string>();
+  for (const item of existing) {
+    present.add(item.id);
+    const next = fresh.get(item.id);
+    if (next) {
+      kept.push(withKeptDate(item, next, true));
+      continue;
+    }
+    // Страница идёт от новых к старым: кадр новее её хвоста обязан был бы в неё попасть,
+    // значит его удалили на сервере. Кадры старше хвоста — из ещё не перечитанных страниц.
+    if (complete || tail === undefined || compareItems(item, tail) < 0) continue;
+    kept.push(item);
+  }
+  let items = kept;
+  for (const item of page) {
+    if (present.has(item.id)) continue;
+    items = insertOrdered(items, item);
+  }
+  return items;
+}
+
+function mergeItem(projectId: ProjectId, item: Item, keepDate = true): void {
   const current = galleryState(projectId);
-  const exists = current.items.some((candidate) => candidate.id === item.id);
-  const items = exists
-    ? current.items.map((candidate) => (candidate.id === item.id ? item : candidate))
-    : [...current.items, item].sort(
-        (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
-      );
+  const at = current.items.findIndex((candidate) => candidate.id === item.id);
+  if (at < 0) {
+    emit(projectId, { ...current, items: insertOrdered(current.items, item) });
+    persist(projectId);
+    return;
+  }
+  const items = [...current.items];
+  items[at] = withKeptDate(current.items[at], item, keepDate);
   emit(projectId, { ...current, items });
   persist(projectId);
 }
@@ -183,12 +237,15 @@ export async function loadGallery(projectId: ProjectId, force = false): Promise<
     if (current.items.length === 0) emit(projectId, { ...current, status: 'loading', error: null });
     try {
       const page = await listGallery(requireToken(), projectId);
-      emit(projectId, {
-        status: 'ready',
-        items: page.items,
-        nextCursor: page.nextCursor,
-        error: null,
-      });
+      const now = galleryState(projectId);
+      const complete = page.nextCursor === null;
+      const items = mergePage(now.items, page.items, complete);
+      const pageTail = page.items.at(-1);
+      // Если уже показаны более старые страницы, курсор остаётся на последней из них.
+      const beyond =
+        pageTail !== undefined && items.some((item) => compareItems(item, pageTail) > 0);
+      const nextCursor = complete ? null : beyond ? now.nextCursor : page.nextCursor;
+      emit(projectId, { status: 'ready', items, nextCursor, error: null });
       persist(projectId);
     } catch (error) {
       emit(projectId, {
@@ -218,9 +275,14 @@ export async function loadMoreGallery(projectId: ProjectId): Promise<void> {
       // Пока страница ехала, список могли догрузить целиком — тогда эта страница лишняя.
       if (now.nextCursor !== current.nextCursor) return;
       const seen = new Set(now.items.map((item) => item.id));
+      let items = now.items;
+      for (const item of page.items) {
+        if (seen.has(item.id)) continue;
+        items = insertOrdered(items, item);
+      }
       emit(projectId, {
         status: 'ready',
-        items: [...now.items, ...page.items.filter((item) => !seen.has(item.id))],
+        items,
         nextCursor: page.nextCursor,
         error: null,
       });
@@ -267,9 +329,10 @@ async function fetchGalleryAll(projectId: ProjectId): Promise<Item[]> {
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
   const list = [...items.values()];
-  emit(projectId, { status: 'ready', items: list, nextCursor: null, error: null });
+  const merged = mergePage(galleryState(projectId).items, list, true);
+  emit(projectId, { status: 'ready', items: merged, nextCursor: null, error: null });
   persist(projectId);
-  return list;
+  return merged;
 }
 
 export async function loadItem(projectId: ProjectId, itemId: ProjectItemId): Promise<Item> {
@@ -308,7 +371,7 @@ export async function updateMediaInfo(
   const item = itemById(projectId, itemId) ?? (await loadItem(projectId, itemId));
   const media = await apiUpdateMedia(requireToken(), projectId, item.media.id, patch);
   const updated = { ...item, media };
-  mergeItem(projectId, updated);
+  mergeItem(projectId, updated, patch.capturedAt === undefined);
   return updated;
 }
 
@@ -324,19 +387,27 @@ export async function refreshItems(
   const byId = new Map(fresh.map((item) => [item.id, item]));
   const changed = fresh.some((next) => {
     const prev = current.items.find((item) => item.id === next.id);
+    if (!prev) return true;
+    const dims = prev.media.meta.dimensions;
+    const nextDims = next.media.meta.dimensions;
     return (
-      !prev ||
       prev.derive !== next.derive ||
       prev.links.small !== next.links.small ||
       prev.links.middle !== next.links.middle ||
       prev.variants.compressed !== next.variants.compressed ||
-      prev.variants.previews.large !== next.variants.previews.large
+      prev.variants.previews.large !== next.variants.previews.large ||
+      prev.media.meta.duration !== next.media.meta.duration ||
+      dims?.width !== nextDims?.width ||
+      dims?.height !== nextDims?.height
     );
   });
   if (changed) {
     emit(projectId, {
       ...current,
-      items: current.items.map((item) => byId.get(item.id) ?? item),
+      items: current.items.map((item) => {
+        const next = byId.get(item.id);
+        return next ? withKeptDate(item, next, true) : item;
+      }),
     });
     persist(projectId);
   }

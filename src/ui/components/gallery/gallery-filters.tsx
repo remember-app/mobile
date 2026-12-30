@@ -116,7 +116,9 @@ export function filterItems(
 export function orderItems(items: readonly Item[], sort: GalleryFiltersValue['sort']): Item[] {
   return [...items].sort((left, right) => {
     const delta = itemDate(left).getTime() - itemDate(right).getTime();
-    return sort === 'new' ? delta : -delta;
+    const byId = left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+    const ascending = delta !== 0 ? delta : byId;
+    return sort === 'new' ? ascending : -ascending;
   });
 }
 
