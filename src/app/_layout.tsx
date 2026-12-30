@@ -39,9 +39,11 @@ import { useSession } from '@/ui/hooks';
 import { applyLanguage } from '@/ui/i18n';
 import { ScreenSkin } from '@/ui/kit/chrome/backdrop';
 import { preloadWallpapers } from '@/ui/kit/internal/wallpaper';
+import { lockPortrait } from '@/ui/orientation';
 import { useTheme } from '@/ui/theme';
 
 void SplashScreen.preventAutoHideAsync();
+lockPortrait();
 
 /** Route groups like `(account)` are invisible in the URL, so they must not reach the wallpaper. */
 function withoutGroups(name: string): string {

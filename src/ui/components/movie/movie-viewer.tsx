@@ -56,6 +56,7 @@ import { useImmersive } from '@/ui/immersive';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { Image } from '@/ui/kit/primitives/image';
 import { Text } from '@/ui/kit/primitives/text';
+import { useViewerRotation } from '@/ui/orientation';
 import { photo, radius, space, useTheme } from '@/ui/theme';
 
 const MAX_ZOOM = 2.5;
@@ -78,6 +79,7 @@ export function MovieViewer({
 }) {
   const { t } = useTranslation();
   useImmersive();
+  useViewerRotation();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const { width, height } = useWindowDimensions();
@@ -429,6 +431,7 @@ export function MovieViewer({
             uri={activeVideo.uri}
             playing={activeVideo.playing}
             muted={muted}
+            duration={current?.video?.durationSeconds ?? null}
             onToggle={activeVideo.toggle}
             onMutedChange={setVideoMuted}
             width={width}

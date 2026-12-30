@@ -96,6 +96,10 @@ export function duration(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
+export function videoDuration(seconds: number | null | undefined): string {
+  return seconds !== null && seconds !== undefined && seconds > 0 ? duration(seconds) : '-0:00';
+}
+
 const SCORE_RED = [255, 59, 48] as const;
 const SCORE_YELLOW = [255, 204, 0] as const;
 const SCORE_GREEN = [52, 199, 89] as const;

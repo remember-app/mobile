@@ -67,7 +67,7 @@ import { DuplicateThreshold } from '@/ui/components/project/duplicate-threshold'
 import { ProjectHeader } from '@/ui/components/project/project-header';
 import type { ProjectNotification } from '@/ui/components/project/project-notifications';
 import { confirmAction } from '@/ui/confirm';
-import { duration } from '@/ui/format';
+import { videoDuration } from '@/ui/format';
 import { useGalleryMedia } from '@/ui/gallery-media';
 import { useGallerySelection } from '@/ui/gallery-selection';
 import {
@@ -309,11 +309,15 @@ export default function ProjectScreen() {
       // Свой кадр показываем с локального предпросмотра всю сессию — без подмены на
       // серверное превью, иначе плитка на миг обнажается при каждой обработке.
       const local = localPreviewOf(item.id);
+      const video = item.kind === 'video';
+      const length = video ? (tile.duration ?? upload?.durationSeconds ?? null) : null;
       return {
         ...tile,
         key: localKeyOf(item.id),
         source: local ?? tile.source ?? null,
         preview: local ?? tile.preview ?? null,
+        duration: length,
+        note: video ? videoDuration(length) : tile.note,
         upload: upload ? uploadOf(upload) : undefined,
         selected: selecting ? selection.has(item.id) : undefined,
         author:
@@ -332,18 +336,17 @@ export default function ProjectScreen() {
     };
     const sendingPhoto = (upload: (typeof pending)[number], id: string): Photo => {
       const poster = upload.posterUri;
+      const video = upload.kind === 'video';
       return {
         id,
         key: upload.localId,
         source: poster,
         preview: poster,
         original: null,
-        video: upload.kind === 'video',
-        playbackUrl: upload.kind === 'video' ? upload.uri : null,
-        note:
-          upload.kind === 'video' && upload.durationSeconds !== null
-            ? duration(upload.durationSeconds)
-            : undefined,
+        video,
+        playbackUrl: video ? upload.uri : null,
+        duration: video ? upload.durationSeconds : null,
+        note: video ? videoDuration(upload.durationSeconds) : undefined,
         upload: uploadOf(upload),
         capturedAt: upload.capturedAt ? new Date(upload.capturedAt) : null,
       } satisfies Photo;

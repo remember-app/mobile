@@ -42,6 +42,7 @@ export type Photo = {
   original?: string | null;
   video?: boolean;
   playbackUrl?: string | null;
+  duration?: number | null;
   width?: number;
   height?: number;
   upload?: TileUpload;

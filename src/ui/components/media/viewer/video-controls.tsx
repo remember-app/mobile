@@ -163,6 +163,7 @@ export function VideoControls({
   uri,
   playing,
   muted,
+  duration,
   onToggle,
   onMutedChange,
   width,
@@ -174,6 +175,7 @@ export function VideoControls({
   uri: string;
   playing: boolean;
   muted: boolean;
+  duration?: number | null;
   onToggle: () => void;
   onMutedChange: (value: boolean) => void;
   width: number;
@@ -201,7 +203,7 @@ export function VideoControls({
         glyph={{ size: 18, filled: true }}
         onPress={onToggle}
       />
-      <VideoProgress player={player} uri={uri} />
+      <VideoProgress player={player} uri={uri} duration={duration} />
       <IconButton
         icon={muted ? VolumeX : Volume2}
         label={muted ? t('action.unmute') : t('action.mute')}

@@ -1,7 +1,7 @@
 import { localPlaybackOf, previewLink } from '@/functionality';
 import type { DeviceAsset } from '@/integrations/media-library';
 import { type Item, itemDate, itemThumb } from '@/models';
-import { duration } from '@/ui/format';
+import { videoDuration } from '@/ui/format';
 import type { GalleryMedia } from '@/ui/gallery-media';
 
 import type { Photo } from './photo-grid';
@@ -19,10 +19,8 @@ export function tileOf(item: Item, media?: GalleryMedia): Photo {
     original: null,
     video: item.kind === 'video',
     playbackUrl: item.kind === 'video' ? (localPlaybackOf(item.id) ?? null) : null,
-    note:
-      item.kind === 'video' && item.media.meta.duration !== null
-        ? duration(item.media.meta.duration)
-        : undefined,
+    duration: item.kind === 'video' ? item.media.meta.duration : null,
+    note: item.kind === 'video' ? videoDuration(item.media.meta.duration) : undefined,
     width: item.media.meta.dimensions?.width,
     height: item.media.meta.dimensions?.height,
     capturedAt: itemDate(item),
@@ -43,6 +41,7 @@ export function viewerOf(item: Item, media?: GalleryMedia): ViewerPhoto {
     original: null,
     video: item.kind === 'video',
     playbackUrl: item.kind === 'video' ? (localPlaybackOf(item.id) ?? null) : null,
+    duration: item.kind === 'video' ? item.media.meta.duration : null,
     width: item.media.meta.dimensions?.width,
     height: item.media.meta.dimensions?.height,
     capturedAt: itemDate(item),
@@ -58,7 +57,8 @@ export function deviceTileOf(asset: DeviceAsset): Photo {
     photoLibrary: asset.uri.startsWith('ph://'),
     video,
     playbackUrl: video ? asset.uri : null,
-    note: video && asset.duration !== null ? duration(asset.duration) : undefined,
+    duration: video ? asset.duration : null,
+    note: video ? videoDuration(asset.duration) : undefined,
     width: asset.width,
     height: asset.height,
     capturedAt: new Date(asset.createdAt),
@@ -75,6 +75,7 @@ export function deviceViewerOf(asset: DeviceAsset): ViewerPhoto {
     cloud: asset.uri.startsWith('ph://'),
     video,
     playbackUrl: video ? asset.uri : null,
+    duration: video ? asset.duration : null,
     width: asset.width,
     height: asset.height,
     capturedAt: new Date(asset.createdAt),

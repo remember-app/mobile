@@ -21,15 +21,24 @@ const THUMB_W = 24;
 const THUMB_H = 14;
 const RAIL = 5;
 
-export function VideoProgress({ player, uri }: { player: VideoPlayer; uri: string }) {
+export function VideoProgress({
+  player,
+  uri,
+  duration: known,
+}: {
+  player: VideoPlayer;
+  uri: string;
+  duration?: number | null;
+}) {
   const { color } = useTheme();
+  const meta = known !== null && known !== undefined && known > 0 ? known : 0;
   const width = useSharedValue(0);
-  const duration = useSharedValue(0);
+  const span = useSharedValue(meta);
   const buffered = useSharedValue(0);
   const shown = useSharedValue(0);
   const sliding = useRef(false);
   const wasPlaying = useRef(false);
-  const [clock, setClock] = useState({ elapsed: 0, total: 0 });
+  const [clock, setClock] = useState(() => ({ elapsed: 0, total: Math.floor(meta) }));
   const lastClock = useRef({ elapsed: -1, total: -1 });
 
   const updateClock = useCallback((elapsed: number, total: number) => {
@@ -41,10 +50,9 @@ export function VideoProgress({ player, uri }: { player: VideoPlayer; uri: strin
   }, []);
 
   useEventListener(player, 'timeUpdate', ({ currentTime, bufferedPosition }) => {
-    const total = player.duration > 0 ? player.duration : duration.value;
-    duration.value = total;
+    if (player.duration > 0 && player.duration !== span.value) span.value = player.duration;
     if (bufferedPosition > 0) buffered.value = bufferedPosition;
-    updateClock(sliding.current ? shown.value : currentTime, total);
+    updateClock(sliding.current ? shown.value : currentTime, span.value);
     if (sliding.current) return;
     shown.value = withTiming(currentTime, { duration: 100, easing: Easing.linear });
   });
@@ -52,30 +60,35 @@ export function VideoProgress({ player, uri }: { player: VideoPlayer; uri: strin
   useEffect(() => {
     shown.value = 0;
     buffered.value = 0;
-    duration.value = 0;
+    span.value = meta;
     lastClock.current = { elapsed: -1, total: -1 };
-    updateClock(0, 0);
-  }, [shown, buffered, duration, uri, updateClock]);
+    updateClock(0, meta);
+    // Длительность из метаданных нужна сразу; при смене файла отсчёт начинается заново.
+  }, [shown, buffered, span, uri, updateClock]);
+
+  useEffect(() => {
+    if (meta <= 0 || player.duration > 0 || span.value === meta) return;
+    span.value = meta;
+    updateClock(player.currentTime, meta);
+  }, [meta, player, span, updateClock]);
 
   useEffect(() => {
     const timer = setInterval(() => {
-      if (player.duration > 0) duration.value = player.duration;
+      if (player.duration > 0 && player.duration !== span.value) span.value = player.duration;
       const position = player.bufferedPosition;
       if (position > 0) buffered.value = position;
-      if (!sliding.current) {
-        updateClock(player.currentTime, player.duration > 0 ? player.duration : duration.value);
-      }
+      if (!sliding.current) updateClock(player.currentTime, span.value);
     }, 250);
     return () => clearInterval(timer);
-  }, [player, duration, buffered, updateClock]);
+  }, [player, span, buffered, updateClock]);
 
   const seek = useCallback(
     (time: number) => {
       player.currentTime = time;
       buffered.value = Math.min(buffered.value, time);
-      updateClock(time, player.duration > 0 ? player.duration : duration.value);
+      updateClock(time, span.value);
     },
-    [player, buffered, duration, updateClock],
+    [player, buffered, span, updateClock],
   );
 
   const begin = useCallback(() => {
@@ -96,14 +109,14 @@ export function VideoProgress({ player, uri }: { player: VideoPlayer; uri: strin
   const scrub = Gesture.Pan()
     .onBegin((event) => {
       scheduleOnRN(begin);
-      const span = duration.value > 0 ? duration.value : 1;
-      const time = clamp((event.x / Math.max(width.value, 1)) * span, 0, span);
+      const total = span.value > 0 ? span.value : 1;
+      const time = clamp((event.x / Math.max(width.value, 1)) * total, 0, total);
       shown.value = time;
       scheduleOnRN(seek, time);
     })
     .onUpdate((event) => {
-      const span = duration.value > 0 ? duration.value : 1;
-      const time = clamp((event.x / Math.max(width.value, 1)) * span, 0, span);
+      const total = span.value > 0 ? span.value : 1;
+      const time = clamp((event.x / Math.max(width.value, 1)) * total, 0, total);
       shown.value = time;
       scheduleOnRN(seek, time);
     })
@@ -112,16 +125,16 @@ export function VideoProgress({ player, uri }: { player: VideoPlayer; uri: strin
     });
 
   const loaded = useAnimatedStyle(() => {
-    const span = duration.value > 0 ? duration.value : 1;
-    return { width: width.value * clamp(buffered.value / span, 0, 1) };
+    const total = span.value > 0 ? span.value : 1;
+    return { width: width.value * clamp(buffered.value / total, 0, 1) };
   });
   const fill = useAnimatedStyle(() => {
-    const span = duration.value > 0 ? duration.value : 1;
-    return { width: width.value * clamp(shown.value / span, 0, 1) };
+    const total = span.value > 0 ? span.value : 1;
+    return { width: width.value * clamp(shown.value / total, 0, 1) };
   });
   const thumb = useAnimatedStyle(() => {
-    const span = duration.value > 0 ? duration.value : 1;
-    const offset = width.value * clamp(shown.value / span, 0, 1) - THUMB_W / 2;
+    const total = span.value > 0 ? span.value : 1;
+    const offset = width.value * clamp(shown.value / total, 0, 1) - THUMB_W / 2;
     return { transform: [{ translateX: offset }] };
   });
 
@@ -138,7 +151,7 @@ export function VideoProgress({ player, uri }: { player: VideoPlayer; uri: strin
             {formatClock(clock.elapsed)}
           </Text>
           <Text role="metaSm" maxFontSizeMultiplier={1} style={styles.time}>
-            {clock.total > 0 ? `-${formatClock(Math.max(0, clock.total - clock.elapsed))}` : ''}
+            {`-${formatClock(clock.total > 0 ? Math.max(0, clock.total - clock.elapsed) : 0)}`}
           </Text>
         </View>
         <View style={styles.rail} />

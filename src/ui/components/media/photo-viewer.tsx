@@ -56,6 +56,7 @@ import { useImmersive } from '@/ui/immersive';
 import { BackButton, IconButton } from '@/ui/kit/controls/button';
 import { Avatar } from '@/ui/kit/primitives/avatar';
 import { Text } from '@/ui/kit/primitives/text';
+import { useViewerRotation } from '@/ui/orientation';
 import { photo, radius, space, useTheme } from '@/ui/theme';
 import { ActionProgress } from './action-status';
 import { PhotoInfo } from './info/photo-info';
@@ -139,6 +140,7 @@ export function PhotoViewer({
 }: Props) {
   const { t } = useTranslation();
   useImmersive();
+  useViewerRotation();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const background = theme.name === 'dark' ? photo.viewer : theme.color.surface;
@@ -776,6 +778,7 @@ export function PhotoViewer({
           uri={activeVideo.uri}
           playing={activeVideo.playing}
           muted={muted}
+          duration={currentPhoto?.duration ?? activeItem?.media.meta.duration ?? null}
           onToggle={activeVideo.toggle}
           onMutedChange={setVideoMuted}
           width={width}

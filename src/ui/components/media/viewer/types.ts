@@ -15,6 +15,8 @@ export type ViewerPhoto = {
   height?: number;
   video?: boolean;
   playbackUrl?: string | null;
+  /** Длительность из метаданных: показывается сразу, плеер потом её уточняет. */
+  duration?: number | null;
   capturedAt?: Date | null;
   /** Кадр из фототеки, оригинал которого лежит в iCloud. */
   cloud?: boolean;
