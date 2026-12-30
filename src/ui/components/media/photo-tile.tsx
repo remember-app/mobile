@@ -278,16 +278,16 @@ export function PhotoTile({
   // но на диск не пишем — облачные превью пока без дискового кэша.
   const cachePolicy = sourceKey.startsWith('ph://') ? 'memory' : 'memory-disk';
   // Кадр из локального кэша показываем сразу: заготовка нужна только пока картинки нет.
-  // Помним, какой именно источник уже показан: смена группы (например, когда загрузка
-  // становится кадром воспоминания) не должна снова накрывать загруженную картинку.
-  const [loadedKey, setLoadedKey] = useState<string | null>(() =>
-    sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null ? sourceKey : null,
+  // Помним, какая плитка уже показала картинку: смена источника у той же плитки
+  // (превью из медиатеки → файл на диске) не должна снова накрывать её заготовкой.
+  const [loadedId, setLoadedId] = useState<string | null>(() =>
+    sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null ? id : null,
   );
   const [failedKey, setFailedKey] = useState<string | null>(null);
   useEffect(() => {
-    if (sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null) setLoadedKey(sourceKey);
-  }, [group, sourceKey]);
-  const loaded = sourceKey !== '' && loadedKey === sourceKey;
+    if (sourceKey !== '' && cachedUrl(sourceKey, group ?? null) !== null) setLoadedId(id);
+  }, [group, id, sourceKey]);
+  const loaded = sourceKey !== '' && loadedId === id;
   const noPreview = photoLibrary === true && sourceKey !== '' && failedKey === sourceKey;
   return (
     <Pressable
@@ -308,7 +308,7 @@ export function PhotoTile({
           cachePolicy={cachePolicy}
           recyclingKey={id}
           onLoad={(event) => {
-            setLoadedKey(sourceKey);
+            setLoadedId(id);
             const { width, height } = event.source;
             rememberTileSize(sourceKey, width, height);
           }}

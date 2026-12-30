@@ -15,6 +15,12 @@ import {
 import { onCacheCleared } from '@/integrations/files/media-cache';
 import { type FilePart, readFilePart } from '@/integrations/files/parts';
 import {
+  clearUploadPreviews,
+  removeUploadPreview,
+  saveUploadPreview,
+  uploadPreviewUri,
+} from '@/integrations/files/upload-preview';
+import {
   cancelAssetStream,
   resolveDeviceAsset,
   watchAssetProgress,
@@ -280,6 +286,58 @@ export const localPreviewOf = (itemId: string): string | undefined => localPrevi
 export const localPlaybackOf = (itemId: string): string | undefined => localPlaybacks.get(itemId);
 export const localKeyOf = (itemId: string): string | undefined => localKeys.get(itemId);
 
+const previewJobs = new Map<string, Promise<void>>();
+/** Сколько превью готовится одновременно: тяжёлое декодирование не должно вешать телефон. */
+const MAX_PREVIEWS = 3;
+const previews = limiter(MAX_PREVIEWS);
+
+/**
+ * Готовит файл превью из медиатеки для плитки загрузки. Попытки для одной плитки идут
+ * по очереди: сначала быстрый системный предпросмотр, потом прочитанный файл.
+ */
+export function prepareUploadPreview(
+  localId: string,
+  sourceUri: string,
+  kind: MediaKind,
+): Promise<void> {
+  if (!sourceUri || kind === 'audio') return Promise.resolve();
+  const previous = previewJobs.get(localId) ?? Promise.resolve();
+  const next = previous
+    .catch(() => undefined)
+    .then(() => buildUploadPreview(localId, sourceUri, kind));
+  previewJobs.set(localId, next);
+  const settle = () => {
+    if (previewJobs.get(localId) === next) previewJobs.delete(localId);
+  };
+  void next.then(settle, settle);
+  return next;
+}
+
+async function buildUploadPreview(
+  localId: string,
+  sourceUri: string,
+  kind: MediaKind,
+): Promise<void> {
+  const target = uploadPreviewUri(localId);
+  const current = state.items.find((candidate) => candidate.localId === localId);
+  if (current?.posterUri === target) return;
+  const itemOf = () => [...localKeys.entries()].find(([, id]) => id === localId)?.[0];
+  if (!current && itemOf() === undefined) return;
+  const uri = await previews(current?.order ?? Number.MAX_SAFE_INTEGER, () =>
+    saveUploadPreview(localId, sourceUri, kind),
+  );
+  if (!uri) return;
+  const live = state.items.find((candidate) => candidate.localId === localId);
+  if (live) {
+    update(localId, { posterUri: uri });
+    if (live.itemId !== null) localPreviews.set(live.itemId, uri);
+    return;
+  }
+  const finished = itemOf();
+  if (finished) localPreviews.set(finished, uri);
+  else removeUploadPreview(localId);
+}
+
 export const uploadsState = (): UploadsState => state;
 
 export const subscribeUploads = (listener: () => void): (() => void) => {
@@ -327,9 +385,11 @@ function update(localId: string, patch: Partial<QueuedUpload>): void {
 export function clearUploads(): void {
   for (const stop of streamWatches.values()) stop();
   streamWatches.clear();
+  previewJobs.clear();
   localPreviews.clear();
   localPlaybacks.clear();
   localKeys.clear();
+  clearUploadPreviews();
   for (const uri of streamFiles) dropStreamFile(uri);
   streamFiles.clear();
   downloads.clear();
@@ -535,6 +595,7 @@ export function startStreamUpload(localId: string, stream: StreamedUpload): bool
     }
     downloads.delete(localId);
     update(localId, { sizeBytes: size, status: 'waiting', streamId: null, error: null });
+    void prepareUploadPreview(localId, upload.uri, 'video');
     void pump();
   });
   if (!streamWatches.has(localId)) stopState();
@@ -570,6 +631,7 @@ async function prepareLocal(localId: string, assetId: string): Promise<void> {
       status: 'waiting',
       error: null,
     });
+    void prepareUploadPreview(localId, local.uri, local.kind);
     void pump();
   } catch (error) {
     console.warn(`preparing ${localId} failed:`, error);
@@ -678,10 +740,12 @@ function applyDetectedDuplicates(entries: DuplicateSkip[]): void {
 
 function forgetDuplicate(entry: DuplicateSkip): void {
   if (entry.itemId !== null) {
+    const localId = localKeys.get(entry.itemId);
     forgetItem(entry.projectId, entry.itemId);
     localPreviews.delete(entry.itemId);
     localPlaybacks.delete(entry.itemId);
     localKeys.delete(entry.itemId);
+    if (localId) removeUploadPreview(localId);
   }
   if (state.duplicates.some((candidate) => candidate.uploadId === entry.uploadId)) {
     emit({
@@ -821,6 +885,8 @@ export function removeUploads(localIds: Iterable<string>): void {
     if (item.status === 'sending' || item.streamId !== null) cancelled.add(item.localId);
     if (item.streamId) cancelAssetStream(item.streamId);
     if (streamFiles.has(item.uri)) dropStreamFile(item.uri);
+    previewJobs.delete(item.localId);
+    removeUploadPreview(item.localId);
     if (item.itemId) {
       localPreviews.delete(item.itemId);
       localPlaybacks.delete(item.itemId);
@@ -872,6 +938,8 @@ export async function removeProjectUploads(projectId: ProjectId): Promise<void> 
     if (item.status === 'sending' || item.streamId !== null) cancelled.add(item.localId);
     if (item.streamId) cancelAssetStream(item.streamId);
     if (streamFiles.has(item.uri)) dropStreamFile(item.uri);
+    previewJobs.delete(item.localId);
+    removeUploadPreview(item.localId);
     if (item.itemId) {
       localPreviews.delete(item.itemId);
       localPlaybacks.delete(item.itemId);
@@ -1242,9 +1310,10 @@ async function finish(item: QueuedUpload, done: UploadComplete): Promise<void> {
   retries.delete(item.localId);
   update(item.localId, { itemId: done.itemId, error: null });
   if (done.itemId !== null) {
-    if (item.posterUri) localPreviews.set(done.itemId, item.posterUri);
-    if (item.kind === 'video') {
-      localPlaybacks.set(done.itemId, item.uri);
+    const latest = state.items.find((candidate) => candidate.localId === item.localId) ?? item;
+    if (latest.posterUri) localPreviews.set(done.itemId, latest.posterUri);
+    if (latest.kind === 'video') {
+      localPlaybacks.set(done.itemId, latest.uri);
     }
     localKeys.set(done.itemId, item.localId);
   }

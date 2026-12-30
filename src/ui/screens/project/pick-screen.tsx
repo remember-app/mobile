@@ -18,6 +18,7 @@ import {
   markPrepareFailed,
   markSuspected,
   noteDownloadProgress,
+  prepareUploadPreview,
   promptContribution,
   refreshGalleryAll,
   removeUploads,
@@ -429,6 +430,7 @@ export default function PickScreen() {
             if (at >= chosen.length) return;
             const asset = chosen[at];
             const slot = reserved[at];
+            if (asset && slot) void prepareUploadPreview(slot.localId, asset.uri, asset.kind);
             if (asset?.kind === 'video' && Platform.OS === 'ios') {
               let cloud = false;
               try {
@@ -482,6 +484,7 @@ export default function PickScreen() {
                   capturedAt: local.capturedAt,
                   durationSeconds: local.durationSeconds,
                 };
+                if (slot) void prepareUploadPreview(slot.localId, local.uri, local.kind);
               } catch {
                 entry = null;
               }

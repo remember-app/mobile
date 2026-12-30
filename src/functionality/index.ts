@@ -320,6 +320,7 @@ export {
   markSuspected,
   noteDownloadProgress,
   onUploaded,
+  prepareUploadPreview,
   pump,
   type QueuedUpload,
   removeProjectUploads,

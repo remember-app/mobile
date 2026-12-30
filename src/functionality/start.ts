@@ -20,6 +20,7 @@ import {
   registerUploadTask,
   unregisterUploadTask,
 } from '@/integrations/background';
+import { clearUploadPreviews } from '@/integrations/files/upload-preview';
 import type { ProjectId } from '@/types/id';
 
 defineUploadTask(async () => {
@@ -59,6 +60,8 @@ export function hydrateProject(projectId: ProjectId): void {
 
 export async function startApp(): Promise<void> {
   hydrateGlobal();
+  // Прошлая сессия показала свои превью; теперь плитки берут серверные, старые файлы не нужны.
+  clearUploadPreviews();
   void setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);
   await Promise.all([restoreSession(), hydrateVideoMuted(), hydrateDuplicateChoices()]);
   const session = sessionState();
