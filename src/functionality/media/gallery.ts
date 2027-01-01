@@ -235,6 +235,19 @@ function mergeItem(projectId: ProjectId, item: Item, keepDate = true): void {
   persist(projectId);
 }
 
+/** Сервер принимает до тысячи кадров за запрос; пачки меньше, чтобы ответ не разрастался. */
+const LINK_REFRESH_BATCH = 200;
+
+/**
+ * Обновляет ссылки на превью у уже показанных кадров из кэша: подписанные ссылки
+ * живут 15 минут, и без обновления старые плитки перестают грузиться.
+ */
+async function refreshStaleLinks(projectId: ProjectId, itemIds: ProjectItemId[]): Promise<void> {
+  for (let at = 0; at < itemIds.length; at += LINK_REFRESH_BATCH) {
+    await refreshItems(projectId, itemIds.slice(at, at + LINK_REFRESH_BATCH));
+  }
+}
+
 export async function loadGallery(projectId: ProjectId, force = false): Promise<void> {
   const running = inFlight.get(projectId);
   if (running) return running;
@@ -255,6 +268,15 @@ export async function loadGallery(projectId: ProjectId, force = false): Promise<
       const nextCursor = complete ? null : beyond ? now.nextCursor : page.nextCursor;
       emit(projectId, { status: 'ready', items, nextCursor, error: null });
       persist(projectId);
+      // Первая страница пришла со свежими ссылками; у кадров из кэша старше неё
+      // ссылки могли протухнуть — обновляем их пакетно, порядок и даты не трогаем.
+      const pageIds = new Set(page.items.map((item) => item.id));
+      const stale = items.filter((item) => !pageIds.has(item.id)).map((item) => item.id);
+      if (stale.length > 0) {
+        void refreshStaleLinks(projectId, stale).catch((error) => {
+          console.warn(`links for cached items of ${projectId} were not refreshed:`, error);
+        });
+      }
     } catch (error) {
       emit(projectId, {
         ...galleryState(projectId),
